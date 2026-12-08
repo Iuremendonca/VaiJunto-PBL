@@ -1,0 +1,6 @@
+# A rede blockchain roda em contêineres Linux, mesmo quando o repositório é clonado no Windows.
+# Sem isto, o Git for Windows troca o fim de linha (LF -> CRLF) e quebra o entrypoint.sh,
+# a senha do selador (senha.txt), o nodekey e o enode.pub. "-text": nunca converter.
+*.sh            -text
+blockchain/**   -text
+Dockerfile*     -text

@@ -337,6 +337,11 @@ func ListarCaronasMotorista(motoristaID string) []modelos.Carona {
 		return lista[i].DataHora < lista[j].DataHora
 	})
 
+	// Fora da trava: pode consultar a blockchain
+	for i := range lista {
+		lista[i].Finalizada = caronaFinalizada(lista[i])
+	}
+
 	return lista
 }
 
@@ -360,6 +365,28 @@ func ListarItinerariosPassageiro(passageiroID string) []modelos.Itinerario {
 }
 
 func EfetivarItinerario(passageiroID string) error {
+	return EfetivarItinerarioAssinado(passageiroID, "", nil)
+}
+
+// EfetivarItinerarioAssinado confirma a compra. Com a blockchain ligada, o passageiro escolhe o
+// id do itinerário e envia a assinatura que autoriza o pagamento dos trechos do carrinho:
+// os créditos ficam em custódia no contrato ANTES de a compra ser dada como confirmada.
+func EfetivarItinerarioAssinado(passageiroID, itinerarioID string, assinatura []byte) error {
+	// 0. Blockchain: valida a autorização ANTES de mexer no carrinho (erro aqui não perde as vagas)
+	passageiroConta := ""
+	if Blockchain != nil {
+		if err := validarIDItinerario(itinerarioID); err != nil {
+			return err
+		}
+		if len(assinatura) != 65 {
+			return falha(protocolo.StatusRequisicaoInvalida, "a confirmação precisa da assinatura do passageiro (65 bytes)")
+		}
+		passageiroConta = contaDoUsuario(passageiroID)
+		if !contaValida(passageiroConta) {
+			return falha(protocolo.StatusProibido, "seu cadastro não tem conta na blockchain (cadastro anterior ao Problema 3)")
+		}
+	}
+
 	// 1. Tenta resgatar o carrinho
 	valor, existe := CarrinhosPendentes.Load(passageiroID)
 	if !existe {
@@ -406,15 +433,9 @@ func EfetivarItinerario(passageiroID string) error {
 				sucesso := EfetivarReservaRemotaFunc(t.URL_Empresa, t.CaronaID, t.ID, passageiroID, nome)
 				if !sucesso {
 					// FALHA DO 2PC: Servidor parceiro indisponível, timeout ou recusou commit!
-					// 4.1 Desfaz as reservas já efetivadas nos outros parceiros
-					for _, c := range trechosConfirmadosRemotos {
-						if CancelarReservaRemotaFunc != nil {
-							CancelarReservaRemotaFunc(c.URL_Empresa, c.CaronaID, c.ID, passageiroID, nome)
-						}
-					}
-					// 4.2 Destrava e devolve as vagas dos trechos locais e remotos
+					// 4.1 e 4.2 Destrava e devolve cada vaga UMA vez (as já efetivadas e as pendentes)
 					destravarCaronas(registros)
-					DesfazerReserva(trechosEscolhidos)
+					desfazerCompra(trechosEscolhidos, trechosConfirmadosRemotos, passageiroID, nome)
 					salvarCaronasEItinerarios()
 
 					// 4.3 Notifica o passageiro sobre a falha do servidor parceiro
@@ -429,6 +450,23 @@ func EfetivarItinerario(passageiroID string) error {
 				trechosConfirmadosRemotos = append(trechosConfirmadosRemotos, t)
 			}
 		}
+	}
+
+	// 4.5 PAGAMENTO NA BLOCKCHAIN: compromete os créditos do passageiro com os trechos exatos.
+	// Vem DEPOIS do commit nos parceiros: se a rede recusar (saldo insuficiente, assinatura
+	// inválida...) desfazemos os commits como numa falha de parceiro, e a reserva continua
+	// atômica: ou vaga + pagamento, ou nada. (Fazer antes exigiria "cancelar" na rede, o que
+	// aplicaria multa ao passageiro por uma falha que não é dele.)
+	if Blockchain != nil {
+		if err := Blockchain.Reservar(itinerarioID, passageiroConta, trechosEscolhidos, assinatura); err != nil {
+			destravarCaronas(registros)
+			desfazerCompra(trechosEscolhidos, trechosConfirmadosRemotos, passageiroID, nome)
+			salvarCaronasEItinerarios()
+			fmt.Printf("[BLOCKCHAIN] Pagamento do itinerário %s recusado: %v\n", itinerarioID, err)
+			return falha(protocolo.StatusConflito, "o pagamento não foi aceito pela blockchain (%v); a compra foi cancelada e as vagas foram liberadas", err)
+		}
+		fmt.Printf("[BLOCKCHAIN] Itinerário %s: R$ %.2f do passageiro %s em custódia no contrato\n",
+			itinerarioID, modelos.ValorTotal(trechosEscolhidos), passageiroID)
 	}
 
 	// 5. ATUALIZA O MOTORISTA LOCAL: Coloca o passageiro na lista de embarque local
@@ -446,8 +484,11 @@ func EfetivarItinerario(passageiroID string) error {
 	}
 
 	// 6. Cria e salva o Itinerário Definitivo
+	if itinerarioID == "" {
+		itinerarioID = fmt.Sprintf("itin_%d", time.Now().UnixNano())
+	}
 	novoItinerario := modelos.Itinerario{
-		ID:           fmt.Sprintf("itin_%d", time.Now().UnixNano()),
+		ID:           itinerarioID,
 		PassageiroID: passageiroID,
 		Origem:       trechosEscolhidos[0].Origem,
 		Destino:      trechosEscolhidos[len(trechosEscolhidos)-1].Destino,
@@ -498,12 +539,23 @@ func ReservarVagasTemporariamente(passageiroID string, trechosEscolhidos []model
 				DesfazerReserva(vagasDescontadas)
 				return falha(protocolo.StatusErroInterno, "integração com parceiro indisponível")
 			}
+			// Valor, horários e motorista vêm da EMPRESA DONA do trecho, não do cliente:
+			// é sobre esses dados que o passageiro vai assinar o pagamento na blockchain
+			oficial := tReq
+			if ObterTrechoRemotoFunc != nil {
+				t, err := ObterTrechoRemotoFunc(tReq.URL_Empresa, tReq.CaronaID, tReq.ID)
+				if err != nil {
+					DesfazerReserva(vagasDescontadas)
+					return falha(protocolo.StatusConflito, "não foi possível obter os dados oficiais do trecho %s -> %s na empresa parceira", tReq.Origem, tReq.Destino)
+				}
+				oficial = t
+				oficial.URL_Empresa = tReq.URL_Empresa
+			}
 			ok := PrepararReservaRemotaFunc(tReq.URL_Empresa, tReq.CaronaID, tReq.ID, 0, "")
 			if !ok {
 				DesfazerReserva(vagasDescontadas)
 				return falha(protocolo.StatusConflito, "alguém foi mais rápido! Vagas esgotadas para o trecho %s -> %s na empresa parceira", tReq.Origem, tReq.Destino)
 			}
-			oficial := tReq
 			oficial.Passageiros = nil
 			vagasDescontadas = append(vagasDescontadas, oficial)
 			continue
@@ -628,6 +680,29 @@ func continuarCarrinho(passageiroID string, trechos []modelos.Trecho) error {
 	return nil
 }
 
+// desfazerCompra devolve cada vaga da compra abortada exatamente UMA vez:
+//   - trecho remoto já efetivado (Fase 2 feita): cancela no parceiro COM o passageiro, que é
+//     tirado da lista de embarque e libera a vaga;
+//   - os demais (locais, ou remotos ainda pendentes): DesfazerReserva.
+// Antes, os efetivados também passavam pelo DesfazerReserva, e o parceiro devolvia a vaga
+// duas vezes (o trecho ficava com mais vagas livres do que o carro tem).
+func desfazerCompra(trechos, remotosEfetivados []modelos.Trecho, passageiroID, nome string) {
+	efetivado := map[string]bool{}
+	for _, c := range remotosEfetivados {
+		efetivado[c.CaronaID+"#"+c.ID] = true
+		if CancelarReservaRemotaFunc != nil {
+			CancelarReservaRemotaFunc(c.URL_Empresa, c.CaronaID, c.ID, passageiroID, nome)
+		}
+	}
+	var restantes []modelos.Trecho
+	for _, t := range trechos {
+		if !efetivado[t.CaronaID+"#"+t.ID] {
+			restantes = append(restantes, t)
+		}
+	}
+	DesfazerReserva(restantes)
+}
+
 // Devolve as vagas para o sistema (locais e remotas)
 func DesfazerReserva(trechos []modelos.Trecho) {
 	for _, tReq := range trechos {
@@ -695,8 +770,13 @@ func PublicarCarona(motoristaID string, novaCarona modelos.Carona) (modelos.Caro
 	novaCarona.ID = fmt.Sprintf("carona_%d", time.Now().UnixNano()) //gera um id baseado no tempo que passou desde de uma data
 	novaCarona.DataHora = novaCarona.Trechos[0].HorarioSaida        // a partida é a saída do primeiro trecho
 
+	// Endereço blockchain do motorista: viaja junto com cada trecho (inclusive para as outras
+	// empresas) e é para ele que o contrato paga o valor do trecho
+	motoristaConta := contaDoUsuario(motoristaID)
+
 	//monta as informacoes dos trechos (cada trecho tem o seu próprio controle de vagas)
 	for i := range novaCarona.Trechos {
+		novaCarona.Trechos[i].MotoristaConta = motoristaConta
 		novaCarona.Trechos[i].ID = fmt.Sprintf("tre_%d_%d", time.Now().UnixNano(), i)
 		novaCarona.Trechos[i].CaronaID = novaCarona.ID
 		novaCarona.Trechos[i].MotoristaID = motoristaID
@@ -907,12 +987,22 @@ func cancelarItinerario(itinerarioID string) (modelos.Itinerario, bool) {
 }
 
 func CancelarItinerarioPassageiro(passageiroID, itinerarioID string) error {
+	return CancelarItinerarioPassageiroAssinado(passageiroID, itinerarioID, nil)
+}
+
+// CancelarItinerarioPassageiroAssinado: com a blockchain ligada, o cancelamento é feito
+// PRIMEIRO no contrato (que decide devolução e retenção pelo relógio da rede) e só depois
+// as vagas são devolvidas. Se a rede recusar, nada muda.
+func CancelarItinerarioPassageiroAssinado(passageiroID, itinerarioID string, assinatura []byte) error {
 	valor, existe := Itinerarios.Load(itinerarioID)
 	if !existe {
 		return falha(protocolo.StatusNaoEncontrado, "viagem não encontrada")
 	}
 	if valor.(modelos.Itinerario).PassageiroID != passageiroID {
 		return falha(protocolo.StatusProibido, "esta viagem não pertence a você")
+	}
+	if err := cancelarNaBlockchain(itinerarioID, assinatura); err != nil {
+		return err
 	}
 
 	itinerario, cancelou := cancelarItinerario(itinerarioID)
@@ -938,6 +1028,12 @@ func CancelarItinerarioPassageiro(passageiroID, itinerarioID string) error {
 // Cancela a carona e, em cascata, a viagem inteira de cada passageiro afetado.
 // Retorna quantos itinerários foram cancelados.
 func CancelarCaronaPeloMotorista(motoristaID, caronaID string) (int, error) {
+	return CancelarCaronaPeloMotoristaAssinado(motoristaID, caronaID, nil)
+}
+
+// CancelarCaronaPeloMotoristaAssinado: com a blockchain ligada, o contrato reembolsa TODOS os
+// itinerários que usam a carona (de qualquer empresa) antes do cancelamento em cascata local.
+func CancelarCaronaPeloMotoristaAssinado(motoristaID, caronaID string, assinatura []byte) (int, error) {
 
 	//Marca a carona como cancelada. A partir daqui ninguém reserva nem compra nela.
 	valor, existe := Caronas.Load(caronaID)
@@ -955,9 +1051,44 @@ func CancelarCaronaPeloMotorista(motoristaID, caronaID string) (int, error) {
 		reg.Unlock()
 		return 0, falha(protocolo.StatusConflito, "esta carona já foi cancelada")
 	}
+	dados := copiarCarona(reg.Dados)
+	reg.Unlock()
+
+	// Carona que já aconteceu (ou está acontecendo) não pode ser cancelada: o cancelamento
+	// apagaria do sistema uma viagem já realizada e paga
+	if len(dados.Trechos) > 0 && dados.Trechos[0].HorarioSaida <= agora() {
+		return 0, falha(protocolo.StatusConflito, "esta carona já saiu (%s) e não pode mais ser cancelada", dados.Trechos[0].HorarioSaida)
+	}
+	if caronaFinalizada(dados) {
+		return 0, falha(protocolo.StatusConflito, "esta carona já foi realizada: um passageiro confirmou a viagem e o pagamento foi liberado. Ela não pode ser cancelada")
+	}
+
+	reg.Lock()
+	if reg.Cancelada { // outro pedido cancelou enquanto a rede era consultada
+		reg.Unlock()
+		return 0, falha(protocolo.StatusConflito, "esta carona já foi cancelada")
+	}
 	reg.Cancelada = true
 	descricaoCarona := descreverTrechos(reg.Dados.Trechos) // para os avisos (lida com a trava segura)
+	motoristaConta := ""
+	if len(reg.Dados.Trechos) > 0 {
+		motoristaConta = reg.Dados.Trechos[0].MotoristaConta
+	}
 	reg.Unlock()
+
+	// Blockchain: reembolsa na rede. Fica DEPOIS de marcar a carona como cancelada: uma compra
+	// em andamento segura o cadeado da carona até a sua reserva entrar na cadeia, então ela é
+	// reembolsada aqui; uma compra posterior vê a marca (ou é recusada pelo contrato).
+	// Carona publicada antes da blockchain (sem conta do motorista) não tem nada na rede.
+	if Blockchain != nil && motoristaConta != "" {
+		if err := Blockchain.CancelarCarona(caronaID, motoristaConta, assinatura); err != nil {
+			reg.Lock()
+			reg.Cancelada = false // a rede recusou: a carona continua valendo
+			reg.Unlock()
+			return 0, falha(protocolo.StatusConflito, "%v", err)
+		}
+		fmt.Printf("[BLOCKCHAIN] Carona %s cancelada na rede: passageiros reembolsados pelo contrato\n", caronaID)
+	}
 
 	// Apaga a carona do mapa (some das buscas)
 	Caronas.CompareAndDelete(caronaID, reg)
@@ -971,6 +1102,9 @@ func CancelarCaronaPeloMotorista(motoristaID, caronaID string) (int, error) {
 
 		for _, t := range itinerario.Trechos {
 			if t.CaronaID == caronaID {
+				if viagemJaPaga(itinerario.ID) {
+					break // viagem concluída e paga na blockchain: é histórico, não se cancela
+				}
 				// Devolve também as vagas dos OUTROS motoristas da viagem (que não têm culpa)
 				if _, cancelou := cancelarItinerario(itinerario.ID); cancelou {
 					afetados++
@@ -1012,6 +1146,9 @@ func ProcessarCancelamentoRemotoCarona(caronaID, motoristaID string) int {
 
 		for _, t := range itinerario.Trechos {
 			if t.CaronaID == caronaID {
+				if viagemJaPaga(itinerario.ID) {
+					break // viagem concluída e paga na blockchain: é histórico, não se cancela
+				}
 				if _, cancelou := cancelarItinerario(itinerario.ID); cancelou {
 					afetados++
 					fmt.Printf("[CONSÓRCIO] Itinerário %s do passageiro %s cancelado em cascata após cancelamento da carona parceira %s.\n",
@@ -1059,6 +1196,35 @@ func avisarCancelamentoEmCascata(itinerario modelos.Itinerario, motoristaID, car
 func CadastrarUsuario(novoUsuario modelos.Usuario) error {
 	if err := validarUsuario(&novoUsuario); err != nil {
 		return err
+	}
+
+	// Blockchain: a conta (chave pública gerada no cliente) é vinculada ao usuário na rede.
+	// O documento só serve para isso: vai o hash para a rede e ele NÃO é salvo aqui.
+	documento := strings.TrimSpace(novoUsuario.Documento)
+	migracao, sal := novoUsuario.Migracao, novoUsuario.MigracaoSal
+	novoUsuario.Documento, novoUsuario.Migracao, novoUsuario.MigracaoSal = "", "", 0
+	if Blockchain != nil {
+		if !contaValida(novoUsuario.Conta) {
+			return falha(protocolo.StatusRequisicaoInvalida, "o cadastro precisa da conta blockchain gerada pelo aplicativo")
+		}
+		if _, existe := Usuarios.Load(novoUsuario.ID); existe {
+			return falha(protocolo.StatusConflito, "Usuário já cadastrado!")
+		}
+		// Usuário vindo de outra empresa com a mesma carteira: MIGRA (o histórico vai junto)
+		jaRegistrada, err := Blockchain.MigrarSeRegistrada(novoUsuario.Conta, novoUsuario.Tipo, sal, hexParaBytes(migracao))
+		if err != nil {
+			return falha(protocolo.StatusConflito, "%v", err)
+		}
+		if jaRegistrada {
+			fmt.Printf("[BLOCKCHAIN] %s migrou para esta empresa com o histórico da conta %s\n", novoUsuario.ID, novoUsuario.Conta)
+		} else {
+			if documento == "" {
+				return falha(protocolo.StatusRequisicaoInvalida, "informe o documento (CPF)")
+			}
+			if err := Blockchain.RegistrarUsuario(novoUsuario.Conta, novoUsuario.ID, novoUsuario.Tipo, documento); err != nil {
+				return falha(protocolo.StatusConflito, "%v", err)
+			}
+		}
 	}
 
 	_, existe := Usuarios.LoadOrStore(novoUsuario.ID, novoUsuario) //Tenta carregar o novo usuario Se o usuario existir, vai para existe e retorna o erro
@@ -1221,9 +1387,16 @@ func CancelarVaga(caronaID, trechoID string, extras ...string) bool {
 
 	for i, t := range reg.Dados.Trechos {
 		if t.ID == trechoID {
+			// Devolve 1 vaga, sem nunca passar da capacidade do trecho (um pedido repetido
+			// ou atrasado não pode "criar" vagas)
+			devolver := func() {
+				if reg.Dados.Trechos[i].VagasLivres < reg.Dados.Trechos[i].VagasTotais {
+					reg.Dados.Trechos[i].VagasLivres++
+				}
+			}
 			devolveu := false
 			if eraPendente {
-				reg.Dados.Trechos[i].VagasLivres++
+				devolver()
 				devolveu = true
 			}
 			if passID != "" {
@@ -1240,7 +1413,7 @@ func CancelarVaga(caronaID, trechoID string, extras ...string) bool {
 				if estavaNaLista {
 					reg.Dados.Trechos[i].Passageiros = removerPassageiro(reg.Dados.Trechos[i].Passageiros, passID)
 					if !devolveu {
-						reg.Dados.Trechos[i].VagasLivres++
+						devolver()
 						devolveu = true
 					}
 					nomeExibir := passID
@@ -1254,7 +1427,7 @@ func CancelarVaga(caronaID, trechoID string, extras ...string) bool {
 					salvarNotificacoes()
 				}
 			} else if !devolveu {
-				reg.Dados.Trechos[i].VagasLivres++
+				devolver()
 			}
 			go salvarCaronasEItinerarios()
 			return true

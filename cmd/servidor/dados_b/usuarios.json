@@ -10,5 +10,60 @@
     "nome": "deje",
     "tipo": "motorista",
     "senha": "1234"
+  },
+  "edna": {
+    "id": "edna",
+    "nome": "edna",
+    "tipo": "passageiro",
+    "senha": "1234"
+  },
+  "iure": {
+    "id": "iure",
+    "nome": "iure",
+    "tipo": "motorista",
+    "senha": "1234",
+    "conta": "0x32AE3aF001491C2956B44574493F20B2ecbe6005"
+  },
+  "mot584131": {
+    "id": "mot584131",
+    "nome": "Mot584131",
+    "tipo": "motorista",
+    "senha": "senha123",
+    "conta": "0xCcD99f77AFE1DfE995Ebd36e2971c026470D65Ec"
+  },
+  "mot584714": {
+    "id": "mot584714",
+    "nome": "Mot584714",
+    "tipo": "motorista",
+    "senha": "senha123",
+    "conta": "0x63A06bB23362A1D5E4aaD9e846C539D124751263"
+  },
+  "mot585448": {
+    "id": "mot585448",
+    "nome": "Mot585448",
+    "tipo": "motorista",
+    "senha": "senha123",
+    "conta": "0x91DD6c6c517187E9181454c7C6655E0039db9365"
+  },
+  "mot743371": {
+    "id": "mot743371",
+    "nome": "Mot743371",
+    "tipo": "motorista",
+    "senha": "senha123",
+    "conta": "0x6674589Ba2ba0207e4007a7fbc72Af9C4298F84B"
+  },
+  "mot860879": {
+    "id": "mot860879",
+    "nome": "Mot860879",
+    "tipo": "motorista",
+    "senha": "senha123",
+    "conta": "0x602dDB141711A12c7Ba3302fB7d634ae83523132"
+  },
+  "paulo": {
+    "id": "paulo",
+    "nome": "paulo",
+    "tipo": "motorista",
+    "senha": "1234",
+    "conta": "0x5d14332aF20b635733C79a61b4331642B1242198"
   }
 }

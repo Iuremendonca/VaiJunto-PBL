@@ -1,6 +1,7 @@
 package main
 
 import (
+	"VaiJunto/internal/carteira"
 	"VaiJunto/internal/cli"
 	"VaiJunto/internal/modelos"
 	"bufio"
@@ -45,8 +46,13 @@ func main() {
 			usuario.Nome = cli.LerLinha(leitorTeclado)
 			usuario.Tipo = modelos.TipoPassageiro
 
+			// Blockchain: a chave é gerada AQUI; o servidor recebe só o endereço público
+			comCarteira := cli.PrepararCadastro(conn, leitorTeclado, leitorRede, &usuario)
 			resp := cli.Requisitar(conn, leitorRede, "CADASTRAR", usuario)
 			fmt.Printf("\n %s\n", resp.Mensagem)
+			if comCarteira && resp.Status != 201 {
+				carteira.Remover(usuario.ID) // cadastro recusado: a chave não vale para nada
+			}
 
 		} else if opcao == "2" {
 			usuarioLogin := cli.LerDadosUsuario(leitorTeclado, false)
@@ -64,7 +70,8 @@ func main() {
 			var usuarioLogado modelos.Usuario
 			resp.Decodificar(&usuarioLogado)
 
-			menuPassageiro(conn, leitorTeclado, leitorRede, usuarioLogado)
+			cart := cli.AbrirCarteira(conn, leitorRede, usuarioLogado, usuarioLogin.Senha)
+			menuPassageiro(conn, leitorTeclado, leitorRede, usuarioLogado, cart)
 
 		} else if opcao == "0" {
 			break
@@ -72,7 +79,7 @@ func main() {
 	}
 }
 
-func menuPassageiro(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, usuario modelos.Usuario) {
+func menuPassageiro(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, usuario modelos.Usuario, cart *carteira.Carteira) {
 	for {
 		fmt.Printf("\n--- BEM-VINDO, %s ---\n", strings.ToUpper(usuario.Nome))
 		fmt.Println("1. Buscar itinerários")
@@ -80,6 +87,10 @@ func menuPassageiro(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, usua
 		fmt.Println("3. Consultar minhas viagens")
 		fmt.Println("4. Cancelar viagem")
 		fmt.Printf("5. Central de notificações [%d]\n", cli.ContarNotificacoes(conn, leitorRede))
+		fmt.Println("6. Minha carteira (saldo, reputação e compra de créditos)")
+		fmt.Println("7. Confirmar viagem realizada (libera o pagamento aos motoristas)")
+		fmt.Println("8. Avaliar ou denunciar um motorista")
+		fmt.Println("9. Central de avaliações")
 		fmt.Println("0. Fazer Logout")
 		fmt.Print("Escolha uma ação: ")
 
@@ -88,13 +99,21 @@ func menuPassageiro(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, usua
 		if opcao == "1" {
 			iniciarBuscaPassagem(conn, leitorTeclado, leitorRede)
 		} else if opcao == "2" {
-			abrirCarrinho(conn, leitorTeclado, leitorRede)
+			abrirCarrinho(conn, leitorTeclado, leitorRede, cart)
 		} else if opcao == "3" {
 			consultarMinhasViagens(conn, leitorRede)
 		} else if opcao == "4" {
-			cancelarViagem(conn, leitorTeclado, leitorRede)
+			cancelarViagem(conn, leitorTeclado, leitorRede, cart)
 		} else if opcao == "5" {
 			cli.MostrarCentralNotificacoes(conn, leitorRede)
+		} else if opcao == "6" {
+			menuCarteira(conn, leitorTeclado, leitorRede)
+		} else if opcao == "7" {
+			confirmarViagemRealizada(conn, leitorTeclado, leitorRede, cart)
+		} else if opcao == "8" {
+			cli.AvaliarOuDenunciar(conn, leitorTeclado, leitorRede, cart, false)
+		} else if opcao == "9" {
+			cli.MostrarCentralAvaliacoes(conn, leitorRede)
 		} else if opcao == "0" {
 			cli.Requisitar(conn, leitorRede, "LOGOUT", nil) // encerra a sessão no servidor
 			fmt.Println("Saindo da conta...")
@@ -154,6 +173,7 @@ func iniciarBuscaPassagem(conn net.Conn, leitor, leitorRede *bufio.Reader) {
 	cidadeAtual := origem
 	horarioMinimo := ""
 	var carrinho []modelos.Trecho
+	cacheReputacao := map[string]string{} // reputação dos motoristas, lida da blockchain
 
 	for cidadeAtual != destino {
 		filtro := modelos.FiltroBusca{Origem: cidadeAtual, Destino: destino}
@@ -181,7 +201,9 @@ func iniciarBuscaPassagem(conn net.Conn, leitor, leitorRede *bufio.Reader) {
 			fmt.Printf("\n>> %d itinerário(s) encontrado(s) de %s para %s.\n", len(itinerarios), origem, destino)
 		}
 		fmt.Printf("\n--- Escolha o carro saindo de %s ---\n", cidadeAtual)
-		escolha := mostrarOpcoesEEscolher(leitor, opcoes)
+		escolha := mostrarOpcoesEEscolher(leitor, opcoes, func(conta string) string {
+			return cli.TextoReputacao(conn, leitorRede, conta, cacheReputacao)
+		})
 		if escolha == nil {
 			if len(carrinho) > 0 {
 				fmt.Println("As reservas dos trechos anteriores vão expirar sozinhas em breve.")
@@ -221,7 +243,7 @@ func mostrarResumoReserva(carrinho []modelos.Trecho) {
 }
 
 // Retorna nil se o passageiro desistir (opção 0)
-func mostrarOpcoesEEscolher(leitor *bufio.Reader, opcoes []opcaoTrecho) *opcaoTrecho {
+func mostrarOpcoesEEscolher(leitor *bufio.Reader, opcoes []opcaoTrecho, reputacao func(conta string) string) *opcaoTrecho {
 	for i, opcao := range opcoes {
 		inicio := opcao.trechos[0]
 		fim := opcao.trechos[len(opcao.trechos)-1]
@@ -229,6 +251,8 @@ func mostrarOpcoesEEscolher(leitor *bufio.Reader, opcoes []opcaoTrecho) *opcaoTr
 		fmt.Printf("%d. Motorista %s | %s (%s) -> %s (%s) | R$ %.2f | Paradas: %d\n",
 			i+1, inicio.MotoristaID, inicio.Origem, inicio.HorarioSaida, fim.Destino, fim.HorarioChegada,
 			modelos.ValorTotal(opcao.trechos), len(opcao.trechos)-1)
+		// Reputação vinda da blockchain: ligada à conta do motorista, não à empresa dele
+		fmt.Printf("     ★ %s\n", reputacao(inicio.MotoristaConta))
 
 		if len(opcao.melhor) == len(opcao.trechos) {
 			fmt.Println("     ✔ chega ao destino final")
@@ -258,12 +282,27 @@ func enviarParaCarrinho(conn net.Conn, leitorRede *bufio.Reader, trechosEscolhid
 	return resp.Status == 200 // Retorna true se conseguiu travar a vaga
 }
 
-func confirmarReserva(conn net.Conn, leitorRede *bufio.Reader) {
-	resp := cli.Requisitar(conn, leitorRede, "EFETIVAR_ITINERARIO", nil)
+// Confirma a compra. Com a blockchain, o passageiro escolhe o id do itinerário e ASSINA o
+// pagamento dos trechos exatos do carrinho (motoristas, valores, horários): o servidor só
+// consegue usar essa assinatura para ESTA compra, com ESTES valores.
+func confirmarReserva(conn net.Conn, leitorRede *bufio.Reader, cart *carteira.Carteira, carrinho []modelos.Trecho) {
+	var pedido modelos.EfetivarPayload
+	if cart != nil {
+		pedido.ItinerarioID = fmt.Sprintf("itin_%d", time.Now().UnixNano())
+		sig, ok := cli.Assinatura(cart, func(c *carteira.Carteira) (string, error) {
+			return c.AssinarReserva(pedido.ItinerarioID, carrinho)
+		})
+		if !ok {
+			return
+		}
+		pedido.Assinatura = sig
+		fmt.Println(">> Pagamento assinado. Aguardando a blockchain registrar a custódia...")
+	}
+	resp := cli.Requisitar(conn, leitorRede, "EFETIVAR_ITINERARIO", pedido)
 	fmt.Printf("\n>> %s\n", resp.Mensagem)
 }
 
-func abrirCarrinho(conn net.Conn, leitor, leitorRede *bufio.Reader) {
+func abrirCarrinho(conn net.Conn, leitor, leitorRede *bufio.Reader, cart *carteira.Carteira) {
 	resp := cli.Requisitar(conn, leitorRede, "VER_CARRINHO", nil)
 
 	// Se não achou carrinho, avisa e sai
@@ -285,7 +324,7 @@ func abrirCarrinho(conn net.Conn, leitor, leitorRede *bufio.Reader) {
 
 	if cli.Confirmar(leitor, "\nDeseja confirmar a compra e emitir as passagens?") {
 		fmt.Println(">> Processando sua confirmação de compra...")
-		confirmarReserva(conn, leitorRede)
+		confirmarReserva(conn, leitorRede, cart, carrinho)
 	} else {
 		fmt.Println(">> Compra adiada. O seu carrinho vai expirar sozinho em breve.")
 	}
@@ -302,20 +341,48 @@ func consultarMinhasViagens(conn net.Conn, leitorRede *bufio.Reader) []modelos.I
 	var itinerarios []modelos.Itinerario
 	resp.Decodificar(&itinerarios)
 
-	fmt.Println("\n=== MINHAS VIAGENS ===")
-	for i, it := range itinerarios {
-		fmt.Printf("\n%d. %s -> %s | Total: R$ %.2f | ID: %s\n", i+1, it.Origem, it.Destino, it.ValorTotal, it.ID)
+	// Separa as viagens em aberto (podem ser canceladas/confirmadas) das já finalizadas
+	var abertas, finalizadas []modelos.Itinerario
+	for _, it := range itinerarios {
+		if it.Finalizada {
+			finalizadas = append(finalizadas, it)
+		} else {
+			abertas = append(abertas, it)
+		}
+	}
+	mostrar := func(marcador string, it modelos.Itinerario) {
+		fmt.Printf("\n%s %s -> %s | Total: R$ %.2f | ID: %s\n", marcador, it.Origem, it.Destino, it.ValorTotal, it.ID)
+		if it.EstadoBlockchain != "" {
+			fmt.Printf("   Blockchain: %s\n", it.EstadoBlockchain)
+		}
 		for _, t := range it.Trechos {
 			fmt.Printf("   [%s -> %s] %s -> %s | Motorista: %s (R$ %.2f)\n",
 				t.HorarioSaida, t.HorarioChegada, t.Origem, t.Destino, t.MotoristaID, t.Valor)
 		}
 	}
-	return itinerarios
+
+	fmt.Println("\n=== MINHAS VIAGENS ===")
+	fmt.Println("\n--- EM ABERTO ---")
+	if len(abertas) == 0 {
+		fmt.Println("(nenhuma)")
+	}
+	for i, it := range abertas {
+		mostrar(fmt.Sprintf("%d.", i+1), it)
+	}
+	fmt.Println("\n--- FINALIZADAS (concluídas e pagas; não podem ser canceladas) ---")
+	if len(finalizadas) == 0 {
+		fmt.Println("(nenhuma)")
+	}
+	for _, it := range finalizadas {
+		mostrar("-", it)
+	}
+	return abertas
 }
 
-func cancelarViagem(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader) {
+func cancelarViagem(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, cart *carteira.Carteira) {
 	itinerarios := consultarMinhasViagens(conn, leitorRede)
 	if len(itinerarios) == 0 {
+		fmt.Println("\n Nenhuma viagem em aberto para cancelar.")
 		return
 	}
 
@@ -331,6 +398,64 @@ func cancelarViagem(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader) {
 		return
 	}
 
-	resp := cli.Requisitar(conn, leitorRede, "CANCELAR_ITINERARIO", modelos.CancelamentoPayload{ViagemID: itinerario.ID})
+	if cart != nil {
+		fmt.Println("Regras do consórcio (aplicadas pela blockchain): 24h ou mais antes = 100% devolvido;")
+		fmt.Println("entre 24h e 1h = 80%; menos de 1h = 50% e registro de cancelamento tardio.")
+	}
+	sig, ok := cli.Assinatura(cart, func(c *carteira.Carteira) (string, error) { return c.AssinarCancelamento(itinerario.ID) })
+	if !ok {
+		return
+	}
+	resp := cli.Requisitar(conn, leitorRede, "CANCELAR_ITINERARIO", modelos.CancelamentoPayload{ViagemID: itinerario.ID, Assinatura: sig})
+	fmt.Printf("\n>> %s\n", resp.Mensagem)
+	if resp.Status == 200 && cart != nil {
+		cli.MostrarCarteira(conn, leitorRede) // mostra quanto voltou
+	}
+}
+
+// Saldo, reputação e compra de créditos (o pagamento real à empresa é simulado)
+func menuCarteira(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader) {
+	cli.MostrarCarteira(conn, leitorRede)
+	if !cli.Confirmar(leitorTeclado, "\nDeseja comprar créditos?") {
+		return
+	}
+	fmt.Print("Valor em reais (ex: 100.00): ")
+	valor := cli.LerValor(leitorTeclado)
+	fmt.Println(">> Registrando os créditos na blockchain...")
+	resp := cli.Requisitar(conn, leitorRede, "COMPRAR_CREDITOS", modelos.CreditoPayload{Valor: valor})
+	fmt.Printf("\n>> %s\n", resp.Mensagem)
+}
+
+// Escolhe uma das viagens do passageiro (nil = desistiu)
+func escolherViagem(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, pergunta string) *modelos.Itinerario {
+	itinerarios := consultarMinhasViagens(conn, leitorRede)
+	if len(itinerarios) == 0 {
+		fmt.Println("\n Nenhuma viagem em aberto.")
+		return nil
+	}
+	fmt.Print("\n" + pergunta + " (0 para voltar): ")
+	escolha := cli.LerNumero(leitorTeclado, 0, len(itinerarios))
+	if escolha == 0 {
+		return nil
+	}
+	return &itinerarios[escolha-1]
+}
+
+// O passageiro confirma que viajou: o contrato paga TODOS os motoristas numa única transação
+func confirmarViagemRealizada(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, cart *carteira.Carteira) {
+	if cart == nil {
+		fmt.Println("\n É preciso a sua carteira (chave) neste computador.")
+		return
+	}
+	it := escolherViagem(conn, leitorTeclado, leitorRede, "Número da viagem que você realizou")
+	if it == nil {
+		return
+	}
+	sig, ok := cli.Assinatura(cart, func(c *carteira.Carteira) (string, error) { return c.AssinarConclusao(it.ID) })
+	if !ok {
+		return
+	}
+	fmt.Println(">> Liberando o pagamento na blockchain...")
+	resp := cli.Requisitar(conn, leitorRede, "CONFIRMAR_VIAGEM", modelos.CancelamentoPayload{ViagemID: it.ID, Assinatura: sig})
 	fmt.Printf("\n>> %s\n", resp.Mensagem)
 }

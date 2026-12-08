@@ -1,11 +1,11 @@
 # VaiJunto: Sistema de Caronas Compartilhadas e Consórcio Distribuído
 
 Protótipo distribuído de caronas de média e longa distância (TEC502, MI - Conectividade e Concorrência).
-O sistema evoluiu do modelo centralizado (**Problema 1**) para um **Consórcio Distribuído Multi-Empresas** (**Problema 2**), onde diferentes empresas de transporte cooperam em rede federada para oferecer rotas interligadas, mantendo autonomia e consistência transacional.
+O sistema evoluiu do modelo centralizado (**Problema 1**) para um **Consórcio Distribuído Multi-Empresas** (**Problema 2**), onde diferentes empresas de transporte cooperam em rede federada para oferecer rotas interligadas, mantendo autonomia e consistência transacional. No **Problema 3**, créditos, pagamentos, cancelamentos e reputação passaram para uma **blockchain do consórcio** (seções [14](#14-rede-blockchain-do-consórcio-problema-3) e [15](#15-problema-3-item-a-item-do-barema)).
 Motoristas publicam rotas com paradas, e passageiros buscam e reservam assentos **por trecho**, inclusive combinando carros de motoristas de empresas diferentes.
 A comunicação com os clientes usa **sockets TCP nativos** com mensagens **JSON**, enquanto a coordenação entre servidores parceiros usa **HTTP/REST**. Todo o controle de concorrência, consistência transacional (2PC) e ordenação causal (Lamport) é feito pelo próprio sistema, sem banco de dados.
 
-- **Linguagem:** Go 1.26, só biblioteca padrão, sem frameworks externos.
+- **Linguagem:** Go 1.26. Problemas 1 e 2 usam só a biblioteca padrão; no Problema 3 entra uma única dependência, o **go-ethereum** (cliente da blockchain, carteiras e assinaturas).
 - **Especificação do protocolo TCP (Clientes):** [`docs/PROTOCOLO.md`](docs/PROTOCOLO.md)
 - **Especificação da API REST (Consórcio):** [`docs/API_REST.md`](docs/API_REST.md)
 
@@ -25,6 +25,8 @@ A comunicação com os clientes usa **sockets TCP nativos** com mensagens **JSON
 11. [Docker e execução em máquinas distintas](#11-docker-e-execução-em-máquinas-distintas)
 12. [Estrutura do projeto](#12-estrutura-do-projeto)
 13. [Consórcio Distribuído Multi-Empresas (Problema 2)](#13-consórcio-distribuído-multi-empresas-problema-2)
+14. [Rede Blockchain do Consórcio (Problema 3)](#14-rede-blockchain-do-consórcio-problema-3)
+15. [Problema 3 item a item do barema](#15-problema-3-item-a-item-do-barema)
 
 ---
 
@@ -682,3 +684,265 @@ env PORTA=10081 PORTA_REST=10082 VAIJUNTO_DADOS=/tmp/srv_c ID_EMPRESA=empresa_c 
 
 ---
 
+
+---
+
+## 14. Rede Blockchain do Consórcio (Problema 3)
+
+Saldos, pagamentos e reputação passam a ficar em um **ledger distribuído**: uma rede Ethereum privada em que cada empresa roda o **próprio nó** (geth 1.13.15, contêiner isolado). Nenhum servidor nem banco de dados é central.
+
+- **Consenso Clique (Proof of Authority):** as 3 empresas são as autoridades que selam os blocos, definidas no `blockchain/genesis.json`. Um selador não pode assinar dois blocos seguidos dentro de uma janela de ⌊N/2⌋+1 blocos. Por isso a cadeia **só avança com a maioria dos nós (2 de 3)** e uma empresa sozinha não consegue reescrever a história.
+- **À prova de adulteração:** cada bloco carrega o hash do anterior e a assinatura do selador. Um nó que altere o próprio histórico produz hashes e assinaturas que não batem, e os outros nós rejeitam esses blocos automaticamente.
+- **Versão fixada em 1.13.15:** o Clique foi descontinuado no geth 1.14 e as versões posteriores não produzem mais blocos com ele.
+
+### 14.1. Arquivos
+
+| Arquivo | Função |
+|---|---|
+| `blockchain/gerar_rede.sh` | Gera (uma única vez) as contas seladoras, as chaves P2P e o `genesis.json` |
+| `blockchain/genesis.json` | Bloco gênesis comum a todos os nós (chainId 2026, bloco a cada 3 s) |
+| `blockchain/nos/<empresa>/` | Identidade do nó: keystore + senha do selador, `nodekey`, `enode.pub` |
+| `blockchain/entrypoint.sh` | Inicializa a cadeia na primeira execução e sobe o nó selando blocos |
+
+> As chaves em `blockchain/nos/` são **de demonstração** (senha em texto puro). Todas as máquinas precisam usar a mesma pasta `blockchain/`.
+
+### 14.2. Executar em uma máquina
+
+```bash
+docker compose up -d geth-empresa-a geth-empresa-b geth-empresa-c
+# altura da cadeia em cada nó (RPC: A=8545, B=8546, C=8547)
+curl -s -X POST -H 'Content-Type: application/json' \
+  --data '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}' localhost:8545
+```
+
+### 14.3. Executar em máquinas distintas (laboratório)
+
+> Roteiro completo, com servidores, contrato, clientes e demonstrações: seção [14.11](#1411-roteiro-para-o-laboratório-3-máquinas).
+
+Cada máquina sobe apenas o nó da sua empresa e informa os IPs reais dos outros nós:
+
+```bash
+# Máquina da Empresa A (IP 192.168.0.11)
+IP_EXTERNO_GETH=192.168.0.11 \
+PARES_A=empresa_b@192.168.0.12:30312,empresa_c@192.168.0.13:30313 \
+docker compose up -d geth-empresa-a
+```
+
+Faça o mesmo nas outras máquinas, usando `PARES_B`/`geth-empresa-b` e `PARES_C`/`geth-empresa-c`. As portas P2P (30311–30313, TCP/UDP) precisam estar liberadas entre as máquinas.
+
+### 14.4. Demonstração de tolerância a falhas
+
+Teste automático de todos os cenários (cerca de 1 minuto):
+
+```bash
+sh blockchain/testar_rede.sh
+```
+
+Ou manualmente:
+
+```bash
+docker stop geth-empresa-c    # A e B continuam produzindo blocos (2 de 3)
+docker start geth-empresa-c   # C reconecta sozinho e baixa os blocos que perdeu
+docker stop geth-empresa-b geth-empresa-c  # só A no ar: a cadeia para (sem maioria)
+```
+
+Para começar uma cadeia do zero (apaga o histórico): `docker compose down -v`.
+
+### 14.5. Contrato inteligente (token, custódia, cancelamento e reputação)
+
+O contrato `blockchain/contrato/VaiJunto.sol` guarda os créditos (em centavos), prende o valor de cada itinerário até a conclusão, aplica as regras de cancelamento e registra avaliações e ocorrências ligadas à conta do usuário. As empresas **retransmitem** as operações; os **usuários assinam** cada operação com a própria chave, e o contrato confere a assinatura (`ecrecover`).
+
+| Cancelamento | Devolução | Retenção (aos motoristas) |
+|---|---|---|
+| Passageiro, ≥ 24h antes | 100% | 0% |
+| Passageiro, entre 24h e 1h antes | 80% | 20% |
+| Passageiro, < 1h antes | 50% | 50% + ocorrência de cancelamento tardio |
+| Motorista | 100% | 0% (+ ocorrência, se < 1h) |
+
+```bash
+sh blockchain/contrato/compilar.sh     # compila o .sol e gera internal/blockchain/contrato (só se alterar o contrato)
+go run ./cmd/implantar_contrato        # implanta na rede e grava blockchain/contrato/endereco.txt
+go test ./internal/blockchain/ -run TestContratoNaRede -v -count=1   # teste de integração (~50 s, nós no ar)
+```
+
+> Após `docker compose down -v` (cadeia apagada), implante o contrato novamente.
+
+### 14.6. Servidores ligados à blockchain
+
+Cada servidor de empresa conecta-se **somente ao nó geth da própria empresa**, pelas variáveis:
+
+| Variável | Exemplo | Função |
+|---|---|---|
+| `BLOCKCHAIN_RPC` | `http://geth-empresa-a:8545` | nó desta empresa (vazio = blockchain desligada) |
+| `BLOCKCHAIN_DIR` | `/root/blockchain` | pasta com `nos/` (conta da empresa) e `contrato/endereco.txt` |
+| `ID_EMPRESA` | `empresa_a` | qual conta assina as transações |
+
+No compose isso já vem configurado (sobrescreva com `BLOCKCHAIN_RPC_A/B/C` em máquinas distintas). Se a blockchain estiver configurada e o nó não responder em 60 s, o servidor não sobe.
+
+```bash
+docker compose up -d geth-empresa-a geth-empresa-b geth-empresa-c
+go run ./cmd/implantar_contrato
+docker compose up -d --build servidor-empresa-a servidor-empresa-b servidor-empresa-c
+docker logs servidor-empresa-a | grep BLOCKCHAIN
+```
+
+### 14.7. Usando o sistema com blockchain (passageiros e motoristas)
+
+- **Carteira no cliente:** no cadastro, o aplicativo gera a chave do usuário e a guarda cifrada com a senha em `carteiras/<id>.json` (variável `VAIJUNTO_CARTEIRAS`; no Docker, a pasta `./carteiras` é montada nos clientes). O servidor recebe só o endereço público e o hash do CPF. **Sem a carteira no computador não é possível pagar, cancelar nem avaliar.**
+- **Passageiro:**
+  - Opção 3: viagens separadas em "em aberto" e "finalizadas" (concluídas e pagas). Só as em aberto podem ser canceladas ou confirmadas.
+  - Opção 6: saldo, reputação e compra de créditos.
+  - Opção 7: confirmar a viagem e liberar o pagamento.
+  - Opção 8: avaliar ou denunciar o motorista, com a lista separada em "pode avaliar", "já avaliadas" e "ainda não concluídas".
+  - Opção 9: central de avaliações, com cada avaliação recebida e feita (nota, comentário, de quem e de qual viagem).
+  - A busca mostra a nota de cada motorista, lida da blockchain.
+- **Motorista:**
+  - Opção 2: caronas separadas em "em aberto" e "finalizadas".
+  - Opção 3: cancelar carona. **Uma carona que já saiu, ou em que algum passageiro já confirmou a viagem, não pode ser cancelada.**
+  - Opção 5: saldo e reputação.
+  - Opção 6: avaliar passageiro, registrar ausência no embarque ou denúncia, com a mesma lista separada.
+  - Opção 7: central de avaliações.
+- **Aviso de avaliação:** quem é avaliado recebe uma notificação na central de notificações, mesmo quando quem avaliou é de outra empresa. Cada servidor acompanha os eventos da blockchain pelo próprio nó.
+- **Liberação automática:** 1h depois da chegada, o servidor da empresa do passageiro libera o pagamento das viagens não confirmadas.
+
+Teste de ponta a ponta (servidores e rede no ar; passageiro na empresa A, motorista na B):
+
+```bash
+go run ./cmd/teste_blockchain
+```
+
+Ele verifica:
+- cadastro com carteira e compra de créditos;
+- recusa de assinatura de outra pessoa;
+- compra entre empresas com custódia e cancelamento com devolução;
+- confirmação com pagamento ao motorista da outra empresa;
+- avaliações nos dois sentidos, com as listas "pode avaliar"/"já avaliadas", a central de avaliações e a notificação entre empresas;
+- recusa do cancelamento de carona já realizada e a separação das finalizadas;
+- reembolso pela rede quando o motorista cancela uma carona não realizada;
+- migração do motorista com o histórico.
+
+> O teste de carga do Problema 2 (`teste-carga`) não assina pagamentos: rode-o com a blockchain desligada nos servidores (`BLOCKCHAIN_RPC_A= BLOCKCHAIN_RPC_B= BLOCKCHAIN_RPC_C= docker compose up -d ...`).
+
+### 14.8. Auditoria (`cmd/auditor`)
+
+Ferramenta de linha de comando que lê **direto de qualquer nó** da rede, sem passar por servidor de empresa. Qualquer participante (ou um auditor externo) pode rodá-la contra o próprio nó e conferir o histórico.
+
+```bash
+go run ./cmd/auditor itinerario itin_1796585462256085979   # estado, trechos e todos os eventos (bloco, hora, tx, empresa que enviou)
+go run ./cmd/auditor saldo pas585448                       # extrato refeito a partir dos eventos e conferido com o saldo do contrato
+go run ./cmd/auditor usuario mot585448                     # empresas por onde passou (migrações), reputação, avaliações e ocorrências
+go run ./cmd/auditor cadeia                                # confere a integridade de TODOS os blocos (hashes, encadeamento, transações, seladores)
+go run ./cmd/auditor comparar                              # compara os nós entre si e aponta o primeiro bloco divergente
+go run ./cmd/auditor -rpc http://localhost:8547 saldo ...  # mesma consulta pelo nó da empresa C
+```
+
+`cadeia` recalcula, bloco a bloco: o hash do cabeçalho, o encadeamento (`parentHash`), a raiz das transações, a assinatura do selador (precisa ser uma das 3 empresas do gênesis) e a regra do Clique (nenhum selador assina dois blocos dentro da janela).
+
+### 14.9. Demonstração: um nó adultera o próprio histórico
+
+```bash
+sh blockchain/adulterar_no.sh demo empresa_c 20
+```
+
+1. O nó da empresa C sai da rede e sobe uma cópia **isolada** com a mesma base de dados.
+2. A cópia **apaga os últimos 20 blocos** da própria história (`debug.setHead`) e tenta selar uma versão própria. Sozinha, ela não consegue avançar porque falta maioria.
+3. Enquanto isso, A e B continuam produzindo blocos. Em outro terminal, `go run ./cmd/auditor comparar` mostra `empresa_c DIVERGE a partir do bloco N`.
+4. Ao pressionar Enter, C volta para a rede, **descarta sozinho a versão adulterada** e adota a cadeia da maioria. O script confere que o bloco N voltou a ser o original.
+
+Também é possível rodar as etapas separadas: `adulterar empresa_c 20`, depois `religar empresa_c`.
+
+### 14.10. Testes do Problema 3
+
+| Teste | Como rodar | O que comprova |
+|---|---|---|
+| Rede e tolerância a falhas | `sh blockchain/testar_rede.sh` | sincronização, um nó parado (a rede segue), o nó volta e alcança os outros, um nó sozinho não avança |
+| Contrato | `go test ./internal/blockchain/ -run TestContratoNaRede -v -count=1` | 11 cenários: crédito, custódia, gasto duplo, regras de cancelamento, assinatura falsa ou reutilizada, reputação |
+| Camada Go | `go test ./internal/blockchain/ -run TestLedgerNaRede -v -count=1` | reservas simultâneas do mesmo saldo (só uma passa), conversões, reserva em carona cancelada recusada |
+| Adulteração | `go test ./internal/blockchain/ -run TestAdulteracaoDeHistorico -v -count=1` | um nó apaga um crédito da própria história; a maioria mantém o crédito; ao voltar, o nó recupera o bloco original |
+| Fluxos do servidor | `go test -race ./internal/estado/` | o 2PC é desfeito se a blockchain recusar o pagamento, cadastro e migração, cancelamentos, liberação automática, uso dos dados oficiais do trecho remoto |
+| Ponta a ponta | `go run ./cmd/teste_blockchain` | 10 cenários via TCP com carteiras reais, entre empresas diferentes, incluindo a migração do motorista com o histórico |
+
+Os testes de rede pedem os 3 nós no ar (`docker compose up -d geth-empresa-a geth-empresa-b geth-empresa-c`). Sem eles, os testes são pulados. `go test ./...` roda tudo (cerca de 2 minutos).
+
+### 14.11. Roteiro para o laboratório (3 máquinas)
+
+Cada máquina roda **uma empresa**: o nó geth e o servidor dela. Todas usam **o mesmo repositório**, inclusive a pasta `blockchain/` (gênesis e chaves dos nós). Exemplo com A=192.168.0.11, B=192.168.0.12 e C=192.168.0.13.
+
+**Antes:**
+- Relógios sincronizados: a blockchain recusa blocos "do futuro", e as regras de cancelamento usam a hora.
+- `ping` entre as máquinas.
+- Portas liberadas: P2P 30311–30313 (TCP/UDP), clientes 8081/9081/10081, REST do consórcio 8082/9082/10082 e RPC 8545–8547 (só para o auditor remoto).
+
+**1. Um `.env` na raiz do projeto, em cada máquina.** O `docker compose` lê esse arquivo sozinho, e ele não vai para o Git. Na máquina da empresa A:
+
+```
+IP_EXTERNO_GETH=192.168.0.11
+PARES_A=empresa_b@192.168.0.12:30312,empresa_c@192.168.0.13:30313
+URL_EMPRESA_A=http://192.168.0.11:8082
+EMPRESAS_PARCEIRAS_A=http://192.168.0.12:9082,http://192.168.0.13:10082
+```
+
+Nas outras máquinas, troque as letras (`PARES_B`, `URL_EMPRESA_B`...), os IPs e as portas. A `URL_EMPRESA` precisa ser o **IP real**: ela fica gravada nos trechos, e as outras empresas a usam para o 2PC. O nome `servidor-empresa-a` só existe dentro do Docker de uma máquina.
+
+**2. Começar do zero (em cada máquina).** Apaga a cadeia, os dados dos servidores e as carteiras:
+
+```bash
+docker compose down -v
+sudo rm -f cmd/servidor/dados_*/*.json
+rm -rf carteiras/*
+```
+
+**3. Subir, nesta ordem:**
+
+```bash
+# a) Em cada máquina, só o nó da própria empresa
+docker compose up -d geth-empresa-a
+docker exec geth-empresa-a geth attach --exec admin.peers.length /dados/geth.ipc   # 2 = achou os outros dois
+
+# b) Em UMA máquina só, implante o contrato e copie
+#    blockchain/contrato/endereco.txt para as outras duas
+go run ./cmd/implantar_contrato
+
+# c) Em cada máquina, o servidor da empresa
+docker compose up -d --build servidor-empresa-a
+
+# d) Clientes. --no-deps: não subir a empresa A em todas as máquinas;
+#    --build: usar o código atual (sem ele, o Docker reaproveita a imagem antiga)
+IP_EXTERNO=servidor-empresa-a:8081 docker compose run --rm --build --no-deps passageiro-1
+IP_EXTERNO=192.168.0.12:9081 docker compose run --rm --build --no-deps motorista-1   # empresa de outra máquina
+
+# e) Auditoria a partir de qualquer máquina, consultando qualquer nó
+go run ./cmd/auditor -nos empresa_a=http://192.168.0.11:8545,empresa_b=http://192.168.0.12:8546,empresa_c=http://192.168.0.13:8547 comparar
+```
+
+> ⚠️ Implantar o contrato de novo cria um contrato **vazio**: os usuários cadastrados antes ficam sem registro nele. Implante uma vez só e, se precisar recomeçar, faça o passo 2 inteiro.
+
+**Demonstrações** (na máquina da empresa escolhida):
+- **Nó parado:** `docker stop geth-empresa-c`. As outras duas seguem produzindo blocos; ao religar, o nó se atualiza sozinho. Desligar o cabo de rede da máquina tem o mesmo efeito.
+- **Adulteração:** `sh blockchain/adulterar_no.sh demo empresa_c 20` (seção 14.9). O script age no contêiner local, então rode-o na máquina daquele nó.
+- **Ver os blocos sendo criados:** `docker logs -f geth-empresa-a`. A linha `Successfully sealed new block` indica bloco selado por este nó; `Imported new chain segment`, bloco recebido de outra empresa. Com `| grep -v "txs=0"`, aparecem só os blocos com transação.
+
+---
+
+## 15. Problema 3 item a item do barema
+
+| Item | Como foi resolvido | Onde está | Como demonstrar |
+|---|---|---|---|
+| **1. Arquitetura e plataforma** | Rede Ethereum privada (go-ethereum 1.13.15). Cada empresa tem o **próprio nó** e o servidor dela fala só com esse nó. Não há servidor nem banco central. O Problema 2 (TCP, REST, 2PC e Lamport) foi mantido; a blockchain entrou como um "livro-razão" ligado por interface (`estado.LivroRazao`). | `docker-compose.yaml`, `blockchain/`, `internal/blockchain/`, `internal/estado/blockchain.go` | `docker compose ps`; seção 14 |
+| **2. Consenso e disponibilidade** | Clique (Proof of Authority) com as 3 empresas como seladoras: um bloco a cada 3 s e a maioria (2 de 3) é necessária para avançar. Um nó parado não interrompe o sistema, e um nó sozinho não consegue impor uma história. | `blockchain/genesis.json`, `blockchain/entrypoint.sh` | `sh blockchain/testar_rede.sh` |
+| **3. Imutabilidade e adulteração** | Blocos encadeados por hash e assinados pelo selador. Um nó adulterado é rejeitado e corrigido pela maioria. | `blockchain/adulterar_no.sh`, `cmd/auditor` (`cadeia`, `comparar`) | `sh blockchain/adulterar_no.sh demo empresa_c 20`; `TestAdulteracaoDeHistorico` |
+| **4. Moeda e gasto duplo** | Créditos em centavos dentro do contrato (`saldoDe`), emitidos pela empresa onde o usuário compra. Os créditos de um itinerário ficam **em custódia** na reserva. Duas reservas que somem mais que o saldo não passam ambas, porque as transações são ordenadas no bloco e a segunda é revertida. | `VaiJunto.sol` (`emitirCredito`, `reservar`) | `TestLedgerNaRede` (reservas simultâneas); passageiro, opção 6 |
+| **5. Pagamento do itinerário** | Uma única transação paga **todos os motoristas, de todas as empresas**, dos trechos assinados pelo passageiro. O pagamento é feito na confirmação do passageiro, ou automaticamente 1h após a chegada. A reserva na blockchain só acontece depois do commit do 2PC e, se a blockchain recusar, o 2PC é desfeito. | `VaiJunto.sol` (`concluir`), `estado.EfetivarItinerarioAssinado`, `LiberarViagensEncerradas` | `teste_blockchain` cenários 4 e 6; `auditor itinerario` |
+| **6. Cancelamento** | As regras de prazo ficam no contrato, com o relógio do bloco: 100% de devolução com 24h ou mais de antecedência, 80% entre 24h e 1h, 50% com menos de 1h (com ocorrência). Quando o motorista cancela a carona, todos os passageiros recebem 100% de volta, mesmo os de outras empresas. | `VaiJunto.sol` (`cancelarPorPassageiro`, `cancelarCarona`) | `TestContratoNaRede`; `teste_blockchain` cenários 5, 8 e 9 |
+| **7. Reputação e migração** | Avaliações (1–5) e ocorrências (ausência no embarque, cancelamento tardio, denúncia) ficam ligadas à **conta**, não à empresa. Só pode avaliar quem participou do trecho, e uma única vez. Quem muda de empresa usa a mesma carteira e assina a migração: nota, saldo e ocorrências vão junto. | `VaiJunto.sol` (`avaliar`, `registrarOcorrencia`, `migrarUsuario`) | `teste_blockchain` cenários 7 e 10; `auditor usuario`; central de avaliações nos clientes |
+| **8. Identidade e assinatura** | Cada usuário tem uma chave gerada **no próprio computador** (carteira cifrada com a senha). Toda operação dele é assinada (EIP-191, com o id da rede e o endereço do contrato, o que impede reaproveitamento), e o contrato confere a assinatura com `ecrecover`. A empresa só retransmite e não consegue agir em nome do usuário. O CPF vai para a rede apenas como hash. | `internal/carteira`, `internal/blockchain/assinatura.go`, `VaiJunto.sol` (`_verificar`) | `teste_blockchain` cenário 3 (assinatura de outra pessoa recusada) |
+| **9. Auditoria** | Todo o histórico (quem, quando, quanto e qual empresa enviou) é lido direto de qualquer nó. O saldo é recalculado a partir dos eventos e conferido com o contrato. | `cmd/auditor` | seção 14.8 |
+| **10. Testes** | Testes automáticos de rede, contrato, camada Go, adulteração, fluxos do servidor e ponta a ponta, além dos testes do Problema 2, que continuam passando. | seção 14.10 | `go test ./...`; `go run ./cmd/teste_blockchain` |
+| **11. Emulação** | Tudo em contêineres Docker: 3 nós geth, 3 servidores e os clientes. Roda em uma máquina ou em três (laboratório). | `docker-compose.yaml` | seções 14.2 e 14.11 |
+
+**Limitações conhecidas:**
+- As chaves dos nós seladores são de demonstração, com a senha em texto no repositório.
+- Carteira perdida significa conta perdida, como em qualquer blockchain.
+- O pagamento real em dinheiro na compra de créditos é simulado.
+- O teste de carga do Problema 2 roda com a blockchain desligada, porque não assina pagamentos.
+- O Clique foi descontinuado nas versões novas do geth, por isso a versão fica fixada em 1.13.15.

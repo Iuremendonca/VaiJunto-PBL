@@ -70,6 +70,27 @@ func BuscarTrechosRemotos(urlEmpresa string, datas ...string) ([]modelos.Trecho,
 	return trechos, nil
 }
 
+// ObterTrechoOficial busca os dados oficiais de um trecho na empresa dona dele.
+func ObterTrechoOficial(urlEmpresa, caronaID, trechoID string) (modelos.Trecho, error) {
+	urlEmpresa = strings.TrimRight(urlEmpresa, "/")
+	endpoint := fmt.Sprintf("%s/api/trechos/oficial?carona_id=%s&trecho_id=%s",
+		urlEmpresa, url.QueryEscape(caronaID), url.QueryEscape(trechoID))
+	resposta, err := httpClient.Get(endpoint)
+	if err != nil {
+		return modelos.Trecho{}, err
+	}
+	defer resposta.Body.Close()
+	if resposta.StatusCode != http.StatusOK {
+		return modelos.Trecho{}, fmt.Errorf("empresa %s respondeu com status %d", urlEmpresa, resposta.StatusCode)
+	}
+	var trecho modelos.Trecho
+	if err := json.NewDecoder(resposta.Body).Decode(&trecho); err != nil {
+		return modelos.Trecho{}, err
+	}
+	trecho.URL_Empresa = urlEmpresa
+	return trecho, nil
+}
+
 // PrepararReservaRemota executa a Fase 1 do 2PC em uma empresa parceira recebendo um Trecho
 func PrepararReservaRemota(urlEmpresa string, trecho modelos.Trecho) bool {
 	return PrepararReservaRemotaPorID(urlEmpresa, trecho.CaronaID, trecho.ID)

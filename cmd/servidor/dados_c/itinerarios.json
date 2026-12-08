@@ -1,1 +1,25 @@
-{}
+{
+  "itin_1794323514059531887": {
+    "id": "itin_1794323514059531887",
+    "passageiro_id": "yanne",
+    "origem": "ara",
+    "destino": "esp",
+    "valor_total": 45,
+    "trechos": [
+      {
+        "id": "tre_1794323090620406009_0",
+        "carona_id": "carona_1794323090620400222",
+        "motorista_id": "iure",
+        "origem": "ara",
+        "destino": "esp",
+        "valor": 45,
+        "vagas_totais": 1,
+        "vagas_livres": 0,
+        "passageiros": null,
+        "horario_saida": "2026-11-10 18:30",
+        "horario_chegada": "2026-11-10 19:00",
+        "url_empresa": "http://192.168.0.977:10082"
+      }
+    ]
+  }
+}

@@ -1,4 +1,12 @@
 {
+  "edna": [
+    {
+      "id": "not_1796863025477855142",
+      "data": "2026-12-09 21:37",
+      "mensagem": "Você foi avaliado por iure: nota 5 de 5 (\"simpatica\") na viagem fsa → ssa (saída 2026-12-12 10:00). Veja na central de avaliações.",
+      "lida": true
+    }
+  ],
   "iure": [
     {
       "id": "not_1794272002505911918",
@@ -17,6 +25,76 @@
       "data": "2026-11-09 22:00",
       "mensagem": "yanne confirmou uma vaga na sua carona: fsa → ssa (saída 2026-11-10 08:00).",
       "lida": true
+    }
+  ],
+  "pas584131": [
+    {
+      "id": "not_1796584163202107868",
+      "data": "2026-12-06 16:09",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:08) foi cancelada porque o motorista mot584131 cancelou a carona Carona parceira carona_1796584136933873893. As vagas de todos os trechos foram liberadas.",
+      "lida": false
+    },
+    {
+      "id": "not_1796584163203364976",
+      "data": "2026-12-06 16:09",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:08) foi cancelada porque o motorista mot584131 cancelou a carona Carona parceira carona_1796584136933873893. As vagas de todos os trechos foram liberadas.",
+      "lida": false
+    }
+  ],
+  "pas584714": [
+    {
+      "id": "not_1796584748608251862",
+      "data": "2026-12-06 16:19",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:18) foi cancelada porque o motorista mot584714 cancelou a carona Carona parceira carona_1796584721306432011. As vagas de todos os trechos foram liberadas.",
+      "lida": false
+    },
+    {
+      "id": "not_1796584748609747034",
+      "data": "2026-12-06 16:19",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:18) foi cancelada porque o motorista mot584714 cancelou a carona Carona parceira carona_1796584721306432011. As vagas de todos os trechos foram liberadas.",
+      "lida": false
+    }
+  ],
+  "pas585448": [
+    {
+      "id": "not_1796585480434242115",
+      "data": "2026-12-06 16:31",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:30) foi cancelada porque o motorista mot585448 cancelou a carona Carona parceira carona_1796585453129722552. As vagas de todos os trechos foram liberadas.",
+      "lida": false
+    },
+    {
+      "id": "not_1796585480435288804",
+      "data": "2026-12-06 16:31",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:30) foi cancelada porque o motorista mot585448 cancelou a carona Carona parceira carona_1796585453129722552. As vagas de todos os trechos foram liberadas.",
+      "lida": false
+    }
+  ],
+  "pas743371": [
+    {
+      "id": "not_1796743399280446986",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Você foi avaliado por mot743371: nota 4 de 5 (\"pontual\") na viagem fsa → ssa (saída 2026-12-10 14:22). Veja na central de avaliações.",
+      "lida": true
+    },
+    {
+      "id": "not_1796743405981658362",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-11 14:22) foi cancelada porque o motorista mot743371 cancelou a carona Carona parceira carona_1796743399927998833. As vagas de todos os trechos foram liberadas.",
+      "lida": false
+    }
+  ],
+  "pas860879": [
+    {
+      "id": "not_1796860910479788020",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Você foi avaliado por mot860879: nota 4 de 5 (\"pontual\") na viagem fsa → ssa (saída 2026-12-11 23:01). Veja na central de avaliações.",
+      "lida": true
+    },
+    {
+      "id": "not_1796860917462929516",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-12 23:01) foi cancelada porque o motorista mot860879 cancelou a carona Carona parceira carona_1796860911396552383. As vagas de todos os trechos foram liberadas.",
+      "lida": false
     }
   ]
 }

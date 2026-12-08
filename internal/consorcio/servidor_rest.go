@@ -62,11 +62,13 @@ func IniciarAPI(porta string) {
 		return CancelarReservaRemotaPorID(urlEmpresa, caronaID, trechoID, extras...)
 	}
 	estado.NotificarCancelamentoCaronaFunc = NotificarCancelamentoCaronaRemota
+	estado.ObterTrechoRemotoFunc = ObterTrechoOficial
 
 	mux := http.NewServeMux() // Cria um roteador HTTP
 
 	// Define as rotas da API REST
 	mux.HandleFunc("/api/trechos/disponiveis", handleTrechosDisponiveis)
+	mux.HandleFunc("/api/trechos/oficial", handleTrechoOficial)
 	mux.HandleFunc("/api/reservas/preparar", handlePreparar)
 	mux.HandleFunc("/api/reservas/efetivar", handleEfetivar)
 	mux.HandleFunc("/api/reservas/cancelar", handleCancelar)
@@ -122,6 +124,23 @@ func handleTrechosDisponiveis(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(trechos)
+}
+
+// Handler do trecho oficial (Problema 3): o servidor do passageiro pede os dados verdadeiros
+// (valor, horários, conta do motorista) de um trecho desta empresa, em vez de confiar no que
+// o cliente enviou. É sobre esses dados que o passageiro assina o pagamento na blockchain.
+func handleTrechoOficial(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Método não permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	trecho, ok := estado.TrechoOficialLocal(r.URL.Query().Get("carona_id"), r.URL.Query().Get("trecho_id"))
+	if !ok {
+		http.Error(w, "trecho não encontrado", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(trecho)
 }
 
 // Handler da Fase 1 (Preparação / Trancar Vaga com Relógio de Lamport)

@@ -53,6 +53,48 @@
       "data": "2026-11-10 09:31",
       "mensagem": "yanne cancelou a reserva na sua carona: ala → ssa (saída 2026-11-10 15:10). A vaga voltou a ficar disponível.",
       "lida": true
+    },
+    {
+      "id": "not_1794314871726406867",
+      "data": "2026-11-10 09:47",
+      "mensagem": "yanne confirmou uma vaga na sua carona: ala → ssa (saída 2026-11-10 15:10).",
+      "lida": true
+    },
+    {
+      "id": "not_1794314922419392480",
+      "data": "2026-11-10 09:48",
+      "mensagem": "yanne cancelou a reserva na sua carona: ala → ssa (saída 2026-11-10 15:10). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1794315346250803993",
+      "data": "2026-11-10 09:55",
+      "mensagem": "yanne confirmou uma vaga na sua carona: ala → ssa (saída 2026-11-10 15:10).",
+      "lida": true
+    },
+    {
+      "id": "not_1794315403086521017",
+      "data": "2026-11-10 09:56",
+      "mensagem": "yanne cancelou a reserva na sua carona: ala → ssa (saída 2026-11-10 15:10). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1794323274415407024",
+      "data": "2026-11-10 12:07",
+      "mensagem": "yanne confirmou uma vaga na sua carona: ara → esp (saída 2026-11-10 18:30).",
+      "lida": true
+    },
+    {
+      "id": "not_1794323458000051349",
+      "data": "2026-11-10 12:10",
+      "mensagem": "yanne cancelou a reserva na sua carona: ara → esp (saída 2026-11-10 18:30). A vaga voltou a ficar disponível.",
+      "lida": false
+    },
+    {
+      "id": "not_1794323514060348129",
+      "data": "2026-11-10 12:11",
+      "mensagem": "yanne confirmou uma vaga na sua carona: ara → esp (saída 2026-11-10 18:30).",
+      "lida": false
     }
   ]
 }

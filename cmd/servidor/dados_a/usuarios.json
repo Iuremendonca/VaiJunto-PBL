@@ -5,11 +5,67 @@
     "tipo": "motorista",
     "senha": "1234"
   },
+  "cli13223": {
+    "id": "cli13223",
+    "nome": "Cliente Teste",
+    "tipo": "passageiro",
+    "senha": "senha",
+    "conta": "0xD325DE8b9A83051454E6255270F13649e63cb076"
+  },
+  "edna": {
+    "id": "edna",
+    "nome": "edna",
+    "tipo": "passageiro",
+    "senha": "1234",
+    "conta": "0xC91cF06D2f56CB26e96Eca22255F9D66E5F17e89"
+  },
   "iure": {
     "id": "iure",
     "nome": "iure",
     "tipo": "motorista",
     "senha": "1234"
+  },
+  "marcelo": {
+    "id": "marcelo",
+    "nome": "2",
+    "tipo": "passageiro",
+    "senha": "1234",
+    "conta": "0xc164Ab1FA2096652a9c3b6B0ed8c484c6054BeeE"
+  },
+  "pas584131": {
+    "id": "pas584131",
+    "nome": "Pas584131",
+    "tipo": "passageiro",
+    "senha": "senha123",
+    "conta": "0x0F1fBC5803f8fE1F995D5fe37Dda763F8E36aAB7"
+  },
+  "pas584714": {
+    "id": "pas584714",
+    "nome": "Pas584714",
+    "tipo": "passageiro",
+    "senha": "senha123",
+    "conta": "0xd6484Ce20d8CBE752e343e57990F2B40d5a578fB"
+  },
+  "pas585448": {
+    "id": "pas585448",
+    "nome": "Pas585448",
+    "tipo": "passageiro",
+    "senha": "senha123",
+    "conta": "0x40105aB7541ABde45f5574BCe1a4c85e16975355"
+  },
+  "pas743371": {
+    "id": "pas743371",
+    "nome": "Pas743371",
+    "tipo": "passageiro",
+    "senha": "senha123",
+    "conta": "0x3A3A5067e5C68EB6681B9861BD8e6bF8Dd4573F5"
+  },
+  "pas860879": {
+    "id": "pas860879",
+    "nome": "Pas860879",
+    "tipo": "passageiro",
+    "senha": "senha123",
+    "conta": "0xE097baEA844f9b5Da4f57c95e7ae277347640F1c"
   },
   "yanne": {
     "id": "yanne",

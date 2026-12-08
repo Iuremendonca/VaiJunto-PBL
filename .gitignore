@@ -14,3 +14,23 @@ cmd/servidor/*.json
 
 # Anotações pessoais para a apresentação (apague esta linha se quiser publicar)
 docs/GUIA_APRESENTACAO.md
+
+# Carteiras (chaves privadas) dos usuários, geradas pelos clientes
+carteiras/
+cmd/**/carteiras/
+blockchain/.adulteracao_*
+
+# Configuração local de cada máquina no laboratório (IPs): não vai para o Git
+.env
+
+# Relatório e material de estudo/apresentação: ficam fora do Git
+relatorio*
+*.tex
+*.bib
+*.sty
+*.zip
+APRESENTACAO_SLIDES.html
+SLIDES_ROTEIRO.md
+EXPLICACAO_DE_TODOS_OS_TESTES.txt
+GUIA_ESTUDO_APRESENTACAO_BAREMA.txt
+docs/BLOCKCHAIN_DIARIO.md

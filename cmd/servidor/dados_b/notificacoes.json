@@ -49,6 +49,370 @@
       "data": "2026-11-10 09:23",
       "mensagem": "yanne confirmou uma vaga na sua carona: ssa → ara (saída 2026-11-10 16:10).",
       "lida": true
+    },
+    {
+      "id": "not_1794314871763208833",
+      "data": "2026-11-10 09:47",
+      "mensagem": "yanne confirmou uma vaga na sua carona: ssa → ara (saída 2026-11-10 16:30).",
+      "lida": true
+    },
+    {
+      "id": "not_1794315346267809868",
+      "data": "2026-11-10 09:55",
+      "mensagem": "yanne confirmou uma vaga na sua carona: ssa → ara (saída 2026-11-10 16:30).",
+      "lida": true
+    },
+    {
+      "id": "not_1794315460228442567",
+      "data": "2026-11-10 09:57",
+      "mensagem": "yanne cancelou a reserva na sua carona: ssa → ara (saída 2026-11-10 16:30). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1794323523041795549",
+      "data": "2026-11-10 12:12",
+      "mensagem": "edna confirmou uma vaga na sua carona: ssa → ara (saída 2026-11-10 16:30).",
+      "lida": true
+    },
+    {
+      "id": "not_1794323578331880094",
+      "data": "2026-11-10 12:12",
+      "mensagem": "edna cancelou a reserva na sua carona: ssa → ara (saída 2026-11-10 16:30). A vaga voltou a ficar disponível.",
+      "lida": true
+    }
+  ],
+  "edna": [
+    {
+      "id": "not_1794323286178820338",
+      "data": "2026-11-10 12:08",
+      "mensagem": "Sua reserva de ssa → ara (saída 2026-11-10 16:30) expirou antes da confirmação e as vagas foram liberadas.",
+      "lida": true
+    },
+    {
+      "id": "not_1794323421171747067",
+      "data": "2026-11-10 12:10",
+      "mensagem": "Sua reserva de ssa → ara (saída 2026-11-10 16:30) expirou antes da confirmação e as vagas foram liberadas.",
+      "lida": true
+    }
+  ],
+  "iure": [
+    {
+      "id": "not_1796862421122788140",
+      "data": "2026-12-09 21:27",
+      "mensagem": "edna confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-12 10:00).",
+      "lida": true
+    },
+    {
+      "id": "not_1796862421134990460",
+      "data": "2026-12-09 21:27",
+      "mensagem": "edna cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-12 10:00). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1796862522139743753",
+      "data": "2026-12-09 21:28",
+      "mensagem": "edna confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-12 10:00).",
+      "lida": true
+    },
+    {
+      "id": "not_1796862654495729685",
+      "data": "2026-12-09 21:30",
+      "mensagem": "edna cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-12 10:00). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1796862715315902868",
+      "data": "2026-12-09 21:31",
+      "mensagem": "edna confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-12 10:00).",
+      "lida": true
+    },
+    {
+      "id": "not_1796863088680872461",
+      "data": "2026-12-09 21:38",
+      "mensagem": "Você foi avaliado por edna: nota 5 de 5 (\"simpatico\") na viagem fsa → ssa (saída 2026-12-12 10:00). Veja na central de avaliações.",
+      "lida": true
+    },
+    {
+      "id": "not_1796863266636048562",
+      "data": "2026-12-09 21:41",
+      "mensagem": "edna confirmou uma vaga na sua carona: fsa → ala (saída 2026-12-12 10:00).",
+      "lida": true
+    }
+  ],
+  "marcelo": [
+    {
+      "id": "not_1796741269683953402",
+      "data": "2026-12-08 11:47",
+      "mensagem": "Sua viagem ssa → fsa (saída 2026-12-10 10:00) foi cancelada porque o motorista paulo cancelou a carona.",
+      "lida": false
+    }
+  ],
+  "mot584131": [
+    {
+      "id": "not_1796584139961665519",
+      "data": "2026-12-06 16:08",
+      "mensagem": "Pas584131 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:08).",
+      "lida": false
+    },
+    {
+      "id": "not_1796584139971950939",
+      "data": "2026-12-06 16:08",
+      "mensagem": "Pas584131 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-08 18:08). A vaga voltou a ficar disponível.",
+      "lida": false
+    },
+    {
+      "id": "not_1796584139985050793",
+      "data": "2026-12-06 16:08",
+      "mensagem": "Pas584131 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:08).",
+      "lida": false
+    },
+    {
+      "id": "not_1796584146029267426",
+      "data": "2026-12-06 16:09",
+      "mensagem": "Pas584131 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-08 18:08). A vaga voltou a ficar disponível.",
+      "lida": false
+    },
+    {
+      "id": "not_1796584146041591198",
+      "data": "2026-12-06 16:09",
+      "mensagem": "Pas584131 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:08).",
+      "lida": false
+    }
+  ],
+  "mot584714": [
+    {
+      "id": "not_1796584724338429073",
+      "data": "2026-12-06 16:18",
+      "mensagem": "Pas584714 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:18).",
+      "lida": false
+    },
+    {
+      "id": "not_1796584724351253707",
+      "data": "2026-12-06 16:18",
+      "mensagem": "Pas584714 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-08 18:18). A vaga voltou a ficar disponível.",
+      "lida": false
+    },
+    {
+      "id": "not_1796584724364221102",
+      "data": "2026-12-06 16:18",
+      "mensagem": "Pas584714 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:18).",
+      "lida": false
+    },
+    {
+      "id": "not_1796584730411890139",
+      "data": "2026-12-06 16:18",
+      "mensagem": "Pas584714 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-08 18:18). A vaga voltou a ficar disponível.",
+      "lida": false
+    },
+    {
+      "id": "not_1796584730425066599",
+      "data": "2026-12-06 16:18",
+      "mensagem": "Pas584714 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:18).",
+      "lida": false
+    }
+  ],
+  "mot585448": [
+    {
+      "id": "not_1796585456164421832",
+      "data": "2026-12-06 16:30",
+      "mensagem": "Pas585448 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:30).",
+      "lida": false
+    },
+    {
+      "id": "not_1796585456178432451",
+      "data": "2026-12-06 16:30",
+      "mensagem": "Pas585448 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-08 18:30). A vaga voltou a ficar disponível.",
+      "lida": false
+    },
+    {
+      "id": "not_1796585456194901728",
+      "data": "2026-12-06 16:30",
+      "mensagem": "Pas585448 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:30).",
+      "lida": false
+    },
+    {
+      "id": "not_1796585462245306934",
+      "data": "2026-12-06 16:31",
+      "mensagem": "Pas585448 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-08 18:30). A vaga voltou a ficar disponível.",
+      "lida": false
+    },
+    {
+      "id": "not_1796585462258240357",
+      "data": "2026-12-06 16:31",
+      "mensagem": "Pas585448 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-08 18:30).",
+      "lida": false
+    }
+  ],
+  "mot743371": [
+    {
+      "id": "not_1796743381649240733",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Pas743371 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-10 14:22).",
+      "lida": true
+    },
+    {
+      "id": "not_1796743381661506106",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Pas743371 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-10 14:22). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1796743381671915586",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Pas743371 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-10 14:22).",
+      "lida": true
+    },
+    {
+      "id": "not_1796743387712586739",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Pas743371 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-10 14:22). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1796743387723493927",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Pas743371 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-10 14:22).",
+      "lida": true
+    },
+    {
+      "id": "not_1796743396534772076",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Você foi avaliado por pas743371: nota 5 de 5 (\"otima viagem\") na viagem fsa → ssa (saída 2026-12-10 14:22). Veja na central de avaliações.",
+      "lida": true
+    },
+    {
+      "id": "not_1796743399932105439",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Pas743371 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-11 14:22).",
+      "lida": false
+    }
+  ],
+  "mot860879": [
+    {
+      "id": "not_1796860887082766750",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Pas860879 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-11 23:01).",
+      "lida": true
+    },
+    {
+      "id": "not_1796860887095285209",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Pas860879 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-11 23:01). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1796860887107259828",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Pas860879 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-11 23:01).",
+      "lida": true
+    },
+    {
+      "id": "not_1796860893151094036",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Pas860879 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-11 23:01). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1796860893162665816",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Pas860879 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-11 23:01).",
+      "lida": true
+    },
+    {
+      "id": "not_1796860904679736077",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Você foi avaliado por pas860879: nota 5 de 5 (\"otima viagem\") na viagem fsa → ssa (saída 2026-12-11 23:01). Veja na central de avaliações.",
+      "lida": true
+    },
+    {
+      "id": "not_1796860911401749080",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Pas860879 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-12 23:01).",
+      "lida": false
+    }
+  ],
+  "pas584131": [
+    {
+      "id": "not_1796584163197547405",
+      "data": "2026-12-06 16:09",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:08) foi cancelada porque o motorista Mot584131 cancelou a carona.",
+      "lida": false
+    }
+  ],
+  "pas584714": [
+    {
+      "id": "not_1796584748603315962",
+      "data": "2026-12-06 16:19",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:18) foi cancelada porque o motorista Mot584714 cancelou a carona.",
+      "lida": false
+    }
+  ],
+  "pas585448": [
+    {
+      "id": "not_1796585480429448517",
+      "data": "2026-12-06 16:31",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-08 18:30) foi cancelada porque o motorista Mot585448 cancelou a carona.",
+      "lida": false
+    }
+  ],
+  "pas743371": [
+    {
+      "id": "not_1796743405975989151",
+      "data": "2026-12-08 12:23",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-11 14:22) foi cancelada porque o motorista Mot743371 cancelou a carona.",
+      "lida": false
+    }
+  ],
+  "pas860879": [
+    {
+      "id": "not_1796860917455916654",
+      "data": "2026-12-09 21:01",
+      "mensagem": "Sua viagem fsa → ssa (saída 2026-12-12 23:01) foi cancelada porque o motorista Mot860879 cancelou a carona.",
+      "lida": false
+    }
+  ],
+  "paulo": [
+    {
+      "id": "not_1796650560909466215",
+      "data": "2026-12-07 10:36",
+      "mensagem": "2 confirmou uma vaga na sua carona: ssa → fsa (saída 2026-12-10 10:00).",
+      "lida": true
+    },
+    {
+      "id": "not_1796857271824471154",
+      "data": "2026-12-09 20:01",
+      "mensagem": "2 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-12 10:00).",
+      "lida": true
+    },
+    {
+      "id": "not_1796857271842458037",
+      "data": "2026-12-09 20:01",
+      "mensagem": "2 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-12 10:00). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1796859907998035916",
+      "data": "2026-12-09 20:45",
+      "mensagem": "2 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-12 10:00).",
+      "lida": true
+    },
+    {
+      "id": "not_1796859908014496949",
+      "data": "2026-12-09 20:45",
+      "mensagem": "2 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-12 10:00). A vaga voltou a ficar disponível.",
+      "lida": true
+    },
+    {
+      "id": "not_1796860131275102663",
+      "data": "2026-12-09 20:48",
+      "mensagem": "2 confirmou uma vaga na sua carona: fsa → ssa (saída 2026-12-12 10:00).",
+      "lida": true
+    },
+    {
+      "id": "not_1796860131285154837",
+      "data": "2026-12-09 20:48",
+      "mensagem": "2 cancelou a reserva na sua carona: fsa → ssa (saída 2026-12-12 10:00). A vaga voltou a ficar disponível.",
+      "lida": true
     }
   ],
   "yanne": [
@@ -56,6 +420,12 @@
       "id": "not_1794313860247622537",
       "data": "2026-11-10 09:31",
       "mensagem": "Sua viagem ssa → ara (saída 2026-11-10 16:10) foi cancelada porque o motorista deje cancelou a carona.",
+      "lida": false
+    },
+    {
+      "id": "not_1794315262171809907",
+      "data": "2026-11-10 09:54",
+      "mensagem": "Sua viagem ssa → ara (saída 2026-11-10 16:30) foi cancelada porque o motorista deje cancelou a carona.",
       "lida": false
     }
   ]

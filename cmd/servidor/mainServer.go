@@ -1,16 +1,19 @@
 package main
 
 import (
+	"VaiJunto/internal/blockchain"
 	"VaiJunto/internal/consorcio"
 	"VaiJunto/internal/estado"
 	"VaiJunto/internal/modelos"
 	"VaiJunto/internal/protocolo"
 	"bufio"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 	_ "time/tzdata" // fuso horário embutido
 )
@@ -55,6 +58,18 @@ var perfilExigido = map[string]string{
 
 	"CONTAR_NOTIFICACOES": "logado",
 	"ABRIR_NOTIFICACOES":  "logado",
+
+	// Blockchain (Problema 3)
+	"INFO_BLOCKCHAIN":             "",
+	"CONSULTAR_CARTEIRA":          "logado",
+	"CONSULTAR_REPUTACAO":         "logado",
+	"COMPRAR_CREDITOS":            modelos.TipoPassageiro,
+	"CONFIRMAR_VIAGEM":            modelos.TipoPassageiro,
+	"AVALIAR":                     "logado",
+	"REGISTRAR_OCORRENCIA":        "logado",
+	"LOCALIZAR_VIAGEM_PASSAGEIRO": modelos.TipoMotorista,
+	"LISTAR_AVALIAVEIS":           "logado",
+	"CENTRAL_AVALIACOES":          "logado",
 }
 
 func main() {
@@ -84,6 +99,9 @@ func main() {
 
 	// Deixa vagas e listas de embarque coerentes antes de aceitar conexões
 	estado.ReconciliarEstado()
+
+	// Livro-razão do consórcio (Problema 3): conecta ao nó blockchain DESTA empresa
+	ledger = conectarBlockchain()
 
 	// Tempo que as vagas ficam presas no carrinho (ex.: VAIJUNTO_TEMPO_RESERVA=30s)
 	if valor := os.Getenv("VAIJUNTO_TEMPO_RESERVA"); valor != "" {
@@ -266,7 +284,7 @@ func processarRequisicao(s *sessao, dados []byte) (resposta protocolo.MensagemRe
 		if err := decodificar(req.Payload, &pedido); err != nil || pedido.ViagemID == "" {
 			return erroResposta(protocolo.StatusRequisicaoInvalida, "informe o viagem_id da carona")
 		}
-		afetados, err := estado.CancelarCaronaPeloMotorista(s.usuario.ID, pedido.ViagemID)
+		afetados, err := estado.CancelarCaronaPeloMotoristaAssinado(s.usuario.ID, pedido.ViagemID, hexParaBytes(pedido.Assinatura))
 		if err != nil {
 			return respostaDoErro(err, protocolo.StatusRequisicaoInvalida)
 		}
@@ -319,13 +337,15 @@ func processarRequisicao(s *sessao, dados []byte) (resposta protocolo.MensagemRe
 		return protocolo.MensagemResposta{Status: protocolo.StatusOK, Mensagem: "Carrinho recuperado", Payload: trechos}
 
 	case "EFETIVAR_ITINERARIO":
-		if err := estado.EfetivarItinerario(s.usuario.ID); err != nil {
+		var pedido modelos.EfetivarPayload
+		_ = decodificar(req.Payload, &pedido) // sem blockchain o payload pode vir vazio
+		if err := estado.EfetivarItinerarioAssinado(s.usuario.ID, pedido.ItinerarioID, hexParaBytes(pedido.Assinatura)); err != nil {
 			return respostaDoErro(err, protocolo.StatusConflito)
 		}
 		return protocolo.MensagemResposta{Status: protocolo.StatusOK, Mensagem: " Compra confirmada com sucesso! Passagens emitidas."}
 
 	case "CONSULTAR_VIAGENS_PASSAGEIRO":
-		itinerarios := estado.ListarItinerariosPassageiro(s.usuario.ID)
+		itinerarios := estado.ListarItinerariosComEstado(s.usuario.ID)
 		if len(itinerarios) == 0 {
 			return erroResposta(protocolo.StatusNaoEncontrado, "Você ainda não possui viagens confirmadas.")
 		}
@@ -348,12 +368,185 @@ func processarRequisicao(s *sessao, dados []byte) (resposta protocolo.MensagemRe
 		if err := decodificar(req.Payload, &pedido); err != nil || pedido.ViagemID == "" {
 			return erroResposta(protocolo.StatusRequisicaoInvalida, "informe o viagem_id do itinerário")
 		}
-		if err := estado.CancelarItinerarioPassageiro(s.usuario.ID, pedido.ViagemID); err != nil {
+		if err := estado.CancelarItinerarioPassageiroAssinado(s.usuario.ID, pedido.ViagemID, hexParaBytes(pedido.Assinatura)); err != nil {
 			return respostaDoErro(err, protocolo.StatusRequisicaoInvalida)
 		}
 		fmt.Printf("Passageiro %s cancelou o itinerário %s\n", s.usuario.ID, pedido.ViagemID)
 		return protocolo.MensagemResposta{Status: protocolo.StatusOK, Mensagem: "Viagem cancelada! As vagas foram devolvidas aos motoristas."}
+
+	default:
+		return processarBlockchain(s, req)
+	}
+}
+
+// Ledger desta empresa (nil = blockchain desligada). Garante em tempo de compilação que
+// *blockchain.Ledger cumpre a interface que o estado espera.
+var ledger *blockchain.Ledger
+var _ estado.LivroRazao = (*blockchain.Ledger)(nil)
+
+// conectarBlockchain liga o servidor ao nó geth da própria empresa.
+//
+//	BLOCKCHAIN_RPC  nó desta empresa (ex.: http://geth-empresa-a:8545); vazio = desligada
+//	BLOCKCHAIN_DIR  pasta da rede (nos/ e contrato/endereco.txt); padrão: blockchain
+//	ID_EMPRESA      empresa_a | empresa_b | empresa_c (escolhe a conta que assina)
+//
+// O nó pode demorar a subir junto com o compose: tenta por até 60 s. Se a blockchain foi
+// configurada e não conecta, o servidor NÃO sobe. Rodar sem o livro-razão em silêncio
+// deixaria pagamentos e reputação fora da rede.
+func conectarBlockchain() *blockchain.Ledger {
+	rpc := os.Getenv("BLOCKCHAIN_RPC")
+	if rpc == "" {
+		fmt.Println("[BLOCKCHAIN] Desligada (BLOCKCHAIN_RPC não definido)")
+		return nil
+	}
+	dir := os.Getenv("BLOCKCHAIN_DIR")
+	if dir == "" {
+		dir = "blockchain"
+	}
+	empresa := os.Getenv("ID_EMPRESA")
+
+	var ultimoErro error
+	for tentativa := 1; tentativa <= 30; tentativa++ {
+		l, err := blockchain.Conectar(rpc, dir, empresa)
+		if err == nil {
+			estado.Blockchain = l
+			go estado.IniciarLiberacaoAutomatica(time.Minute) // paga motoristas de viagens já encerradas
+			ledger = l
+			go avisarAvaliacoes() // notifica os clientes daqui que forem avaliados
+			fmt.Printf("[BLOCKCHAIN] Conectado ao nó %s | contrato %s | conta da empresa %s\n",
+				rpc, l.Contrato.Hex(), l.Empresa.Hex())
+			return l
+		}
+		ultimoErro = err
+		time.Sleep(2 * time.Second)
+	}
+	fmt.Printf(" ERRO: não foi possível conectar à blockchain: %v\n", ultimoErro)
+	os.Exit(1)
+	return nil
+}
+
+// hexParaBytes converte a assinatura enviada pelo cliente (hex) em bytes (nil se inválida).
+func hexParaBytes(h string) []byte {
+	b, err := hex.DecodeString(strings.TrimPrefix(h, "0x"))
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// processarBlockchain trata as ações do Problema 3 que não passam pelo estado do servidor
+// (saldo, reputação, avaliações): vão direto ao Ledger, isto é, ao nó desta empresa.
+func processarBlockchain(s *sessao, req protocolo.RequisicaoRecebida) protocolo.MensagemResposta {
+	if ledger == nil {
+		return erroResposta(protocolo.StatusErroInterno, "blockchain desligada neste servidor")
+	}
+	ok := func(mensagem string, payload any) protocolo.MensagemResposta {
+		return protocolo.MensagemResposta{Status: protocolo.StatusOK, Mensagem: mensagem, Payload: payload}
+	}
+	recusa := func(err error) protocolo.MensagemResposta {
+		return erroResposta(protocolo.StatusConflito, err.Error())
 	}
 
+	switch req.Acao {
+	case "INFO_BLOCKCHAIN":
+		return ok("Dados da rede", modelos.InfoBlockchain{
+			ChainID: ledger.ChainID.Int64(), Contrato: ledger.Contrato.Hex(), Empresa: ledger.Empresa.Hex()})
+
+	case "CONSULTAR_CARTEIRA", "CONSULTAR_REPUTACAO":
+		conta := s.usuario.Conta
+		if req.Acao == "CONSULTAR_REPUTACAO" { // reputação de outra conta (ex.: motorista de um trecho)
+			var pedido struct {
+				Conta string `json:"conta"`
+			}
+			_ = decodificar(req.Payload, &pedido)
+			conta = pedido.Conta
+		}
+		if !blockchain.ContaValida(conta) {
+			return erroResposta(protocolo.StatusRequisicaoInvalida, "conta sem registro na blockchain")
+		}
+		saldo, err := ledger.Saldo(conta)
+		if err != nil {
+			return recusa(err)
+		}
+		rep, err := ledger.Reputacao(conta)
+		if err != nil {
+			return recusa(err)
+		}
+		return ok("Dados lidos da blockchain", modelos.Carteira{Conta: conta, Saldo: saldo,
+			Media: rep.Media, Avaliacoes: rep.Avaliacoes, Ocorrencias: rep.Ocorrencias})
+
+	case "COMPRAR_CREDITOS":
+		var pedido modelos.CreditoPayload
+		if err := decodificar(req.Payload, &pedido); err != nil {
+			return erroResposta(protocolo.StatusRequisicaoInvalida, err.Error())
+		}
+		if err := estado.ComprarCreditos(s.usuario.ID, pedido.Valor); err != nil {
+			return respostaDoErro(err, protocolo.StatusConflito)
+		}
+		return ok(fmt.Sprintf("R$ %.2f em créditos registrados na blockchain", pedido.Valor), nil)
+
+	case "CONFIRMAR_VIAGEM":
+		var pedido modelos.CancelamentoPayload // mesmo formato: viagem_id + assinatura
+		if err := decodificar(req.Payload, &pedido); err != nil || pedido.ViagemID == "" {
+			return erroResposta(protocolo.StatusRequisicaoInvalida, "informe o viagem_id")
+		}
+		if err := estado.ConfirmarViagem(s.usuario.ID, pedido.ViagemID, hexParaBytes(pedido.Assinatura)); err != nil {
+			return respostaDoErro(err, protocolo.StatusConflito)
+		}
+		return ok("Viagem confirmada! O pagamento foi liberado a todos os motoristas pela blockchain.", nil)
+
+	case "LOCALIZAR_VIAGEM_PASSAGEIRO":
+		var pedido modelos.LocalizarPayload
+		if err := decodificar(req.Payload, &pedido); err != nil {
+			return erroResposta(protocolo.StatusRequisicaoInvalida, err.Error())
+		}
+		id, indice, err := ledger.LocalizarViagem(pedido.CaronaID, pedido.PassageiroID)
+		if err != nil {
+			return erroResposta(protocolo.StatusNaoEncontrado, err.Error())
+		}
+		return ok("Viagem localizada na blockchain", modelos.LocalizacaoViagem{Itinerario: hex.EncodeToString(id[:]), Indice: indice})
+
+	case "LISTAR_AVALIAVEIS":
+		itens, err := listarAvaliaveis(s.usuario)
+		if err != nil {
+			return recusa(err)
+		}
+		if len(itens) == 0 {
+			return erroResposta(protocolo.StatusNaoEncontrado, "Você ainda não tem viagens para avaliar.")
+		}
+		return ok("Viagens lidas da blockchain", itens)
+
+	case "CENTRAL_AVALIACOES":
+		central, err := centralAvaliacoes(s.usuario)
+		if err != nil {
+			return recusa(err)
+		}
+		return ok("Avaliações lidas da blockchain", central)
+
+	case "AVALIAR", "REGISTRAR_OCORRENCIA":
+		var pedido modelos.ReputacaoPayload
+		if err := decodificar(req.Payload, &pedido); err != nil {
+			return erroResposta(protocolo.StatusRequisicaoInvalida, err.Error())
+		}
+		var id [32]byte
+		if pedido.ViagemID != "" {
+			id = blockchain.IDItinerario(pedido.ViagemID)
+		} else if b := hexParaBytes(pedido.Itinerario); len(b) == 32 {
+			copy(id[:], b)
+		} else {
+			return erroResposta(protocolo.StatusRequisicaoInvalida, "informe viagem_id ou itinerario")
+		}
+		// A conta é SEMPRE a do usuário logado; o contrato confere que ele assinou e que viajou
+		var err error
+		if req.Acao == "AVALIAR" {
+			err = ledger.Avaliar(id, pedido.Indice, s.usuario.Conta, pedido.Nota, pedido.Texto, hexParaBytes(pedido.Assinatura))
+		} else {
+			err = ledger.RegistrarOcorrencia(id, pedido.Indice, s.usuario.Conta, pedido.Tipo, pedido.Texto, hexParaBytes(pedido.Assinatura))
+		}
+		if err != nil {
+			return recusa(err)
+		}
+		return ok("Registro gravado de forma permanente na blockchain", nil)
+	}
 	return erroResposta(protocolo.StatusRequisicaoInvalida, "Ação desconhecida: "+req.Acao)
 }

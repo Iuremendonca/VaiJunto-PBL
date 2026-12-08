@@ -1,4 +1,88 @@
+# Rede padrão com sub-rede fixa: os nós blockchain recebem IPs fixos (.11/.12/.13)
+# para se reencontrarem quando um deles cai e volta. Os demais contêineres pegam
+# IPs da faixa dinâmica (.128 em diante), sem colidir com os fixos.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.128/25
+
+volumes:
+  cadeia_a:
+  cadeia_b:
+  cadeia_c:
+
 services:
+  # =========================================================================
+  # NÓS BLOCKCHAIN (geth 1.13.15, consenso Clique / Proof of Authority)
+  # Cada empresa roda um nó selador. Com 3 seladores, a rede continua
+  # produzindo blocos com 2 nós no ar (maioria). Em máquinas diferentes,
+  # suba só o nó da sua empresa e informe os IPs reais em PARES_X.
+  # =========================================================================
+  geth-empresa-a:
+    image: ethereum/client-go:v1.13.15
+    container_name: geth-empresa-a
+    entrypoint: ["sh", "/rede/entrypoint.sh"]
+    ports:
+      - "30311:30311"
+      - "30311:30311/udp"
+      - "8545:8545"
+    environment:
+      - EMPRESA=empresa_a
+      - PORTA_P2P=30311
+      - PORTA_RPC=8545
+      - PARES=${PARES_A:-empresa_b@172.30.0.12:30312,empresa_c@172.30.0.13:30313}
+      - IP_EXTERNO=${IP_EXTERNO_GETH:-}
+    volumes:
+      - ./blockchain:/rede:ro
+      - cadeia_a:/dados
+    networks:
+      default:
+        ipv4_address: 172.30.0.11
+
+  geth-empresa-b:
+    image: ethereum/client-go:v1.13.15
+    container_name: geth-empresa-b
+    entrypoint: ["sh", "/rede/entrypoint.sh"]
+    ports:
+      - "30312:30312"
+      - "30312:30312/udp"
+      - "8546:8546"
+    environment:
+      - EMPRESA=empresa_b
+      - PORTA_P2P=30312
+      - PORTA_RPC=8546
+      - PARES=${PARES_B:-empresa_a@172.30.0.11:30311,empresa_c@172.30.0.13:30313}
+      - IP_EXTERNO=${IP_EXTERNO_GETH:-}
+    volumes:
+      - ./blockchain:/rede:ro
+      - cadeia_b:/dados
+    networks:
+      default:
+        ipv4_address: 172.30.0.12
+
+  geth-empresa-c:
+    image: ethereum/client-go:v1.13.15
+    container_name: geth-empresa-c
+    entrypoint: ["sh", "/rede/entrypoint.sh"]
+    ports:
+      - "30313:30313"
+      - "30313:30313/udp"
+      - "8547:8547"
+    environment:
+      - EMPRESA=empresa_c
+      - PORTA_P2P=30313
+      - PORTA_RPC=8547
+      - PARES=${PARES_C:-empresa_a@172.30.0.11:30311,empresa_b@172.30.0.12:30312}
+      - IP_EXTERNO=${IP_EXTERNO_GETH:-}
+    volumes:
+      - ./blockchain:/rede:ro
+      - cadeia_c:/dados
+    networks:
+      default:
+        ipv4_address: 172.30.0.13
+
   # =========================================================================
   # EMPRESA A (Sede / Porta TCP 8081 / REST 8082)
   # =========================================================================
@@ -19,8 +103,15 @@ services:
       - VAIJUNTO_DADOS=/root/dados
       - TZ=America/Bahia
       - VAIJUNTO_TEMPO_RESERVA=${VAIJUNTO_TEMPO_RESERVA:-1m}
+      # Blockchain: cada servidor fala só com o nó geth da PRÓPRIA empresa
+      # (BLOCKCHAIN_RPC_X= vazio desliga, ex.: para o teste de carga do Problema 2)
+      - BLOCKCHAIN_RPC=${BLOCKCHAIN_RPC_A-http://geth-empresa-a:8545}
+      - BLOCKCHAIN_DIR=/root/blockchain
+    depends_on:
+      - geth-empresa-a
     volumes:
       - ./cmd/servidor/dados_a:/root/dados
+      - ./blockchain:/root/blockchain:ro
 
   # =========================================================================
   # EMPRESA B (Porta TCP 9081 / REST 9082)
@@ -42,8 +133,15 @@ services:
       - VAIJUNTO_DADOS=/root/dados
       - TZ=America/Bahia
       - VAIJUNTO_TEMPO_RESERVA=${VAIJUNTO_TEMPO_RESERVA:-1m}
+      # Blockchain: cada servidor fala só com o nó geth da PRÓPRIA empresa
+      # (BLOCKCHAIN_RPC_X= vazio desliga, ex.: para o teste de carga do Problema 2)
+      - BLOCKCHAIN_RPC=${BLOCKCHAIN_RPC_B-http://geth-empresa-b:8546}
+      - BLOCKCHAIN_DIR=/root/blockchain
+    depends_on:
+      - geth-empresa-b
     volumes:
       - ./cmd/servidor/dados_b:/root/dados
+      - ./blockchain:/root/blockchain:ro
 
   # =========================================================================
   # EMPRESA C (Porta TCP 10081 / REST 10082)
@@ -65,8 +163,15 @@ services:
       - VAIJUNTO_DADOS=/root/dados
       - TZ=America/Bahia
       - VAIJUNTO_TEMPO_RESERVA=${VAIJUNTO_TEMPO_RESERVA:-1m}
+      # Blockchain: cada servidor fala só com o nó geth da PRÓPRIA empresa
+      # (BLOCKCHAIN_RPC_X= vazio desliga, ex.: para o teste de carga do Problema 2)
+      - BLOCKCHAIN_RPC=${BLOCKCHAIN_RPC_C-http://geth-empresa-c:8547}
+      - BLOCKCHAIN_DIR=/root/blockchain
+    depends_on:
+      - geth-empresa-c
     volumes:
       - ./cmd/servidor/dados_c:/root/dados
+      - ./blockchain:/root/blockchain:ro
 
   # =========================================================================
   # CLIENTES DE TESTE
@@ -79,6 +184,10 @@ services:
       - servidor-empresa-a
     environment:
       - SERVER_URL=${IP_EXTERNO:-servidor-empresa-a:8081}
+      # Carteira (chave privada) do usuário: fica no cliente, fora da imagem
+      - VAIJUNTO_CARTEIRAS=/root/carteiras
+    volumes:
+      - ./carteiras:/root/carteiras
     stdin_open: true
     tty: true
 
@@ -90,6 +199,10 @@ services:
       - servidor-empresa-a
     environment:
       - SERVER_URL=${IP_EXTERNO:-servidor-empresa-a:8081}
+      # Carteira (chave privada) do usuário: fica no cliente, fora da imagem
+      - VAIJUNTO_CARTEIRAS=/root/carteiras
+    volumes:
+      - ./carteiras:/root/carteiras
     stdin_open: true
     tty: true
 

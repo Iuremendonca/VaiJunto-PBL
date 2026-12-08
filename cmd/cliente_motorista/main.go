@@ -1,6 +1,7 @@
 package main
 
 import (
+	"VaiJunto/internal/carteira"
 	"VaiJunto/internal/cli"
 	"VaiJunto/internal/modelos"
 	"bufio"
@@ -44,8 +45,13 @@ func main() {
 			usuario.Nome = cli.LerLinha(leitorTeclado)
 			usuario.Tipo = modelos.TipoMotorista
 
+			// Blockchain: a chave é gerada AQUI; o servidor recebe só o endereço público
+			comCarteira := cli.PrepararCadastro(conn, leitorTeclado, leitorRede, &usuario)
 			resp := cli.Requisitar(conn, leitorRede, "CADASTRAR", usuario)
 			fmt.Printf("\n %s\n", resp.Mensagem)
+			if comCarteira && resp.Status != 201 {
+				carteira.Remover(usuario.ID) // cadastro recusado: a chave não vale para nada
+			}
 
 		case "2":
 			usuarioLogin := cli.LerDadosUsuario(leitorTeclado, false)
@@ -63,7 +69,8 @@ func main() {
 			var usuarioLogado modelos.Usuario
 			resp.Decodificar(&usuarioLogado)
 
-			menuMotorista(conn, leitorTeclado, leitorRede, usuarioLogado)
+			cart := cli.AbrirCarteira(conn, leitorRede, usuarioLogado, usuarioLogin.Senha)
+			menuMotorista(conn, leitorTeclado, leitorRede, usuarioLogado, cart)
 
 		case "0":
 			return
@@ -71,13 +78,16 @@ func main() {
 	}
 }
 
-func menuMotorista(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, usuarioLogado modelos.Usuario) {
+func menuMotorista(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, usuarioLogado modelos.Usuario, cart *carteira.Carteira) {
 	for {
 		fmt.Printf("\n--- BEM-VINDO, %s ---\n", strings.ToUpper(usuarioLogado.Nome))
 		fmt.Println("1. Publicar nova carona")
 		fmt.Println("2. Consultar passageiros confirmados")
 		fmt.Println("3. Cancelar carona")
 		fmt.Printf("4. Central de notificações [%d]\n", cli.ContarNotificacoes(conn, leitorRede))
+		fmt.Println("5. Minha carteira (saldo e reputação)")
+		fmt.Println("6. Avaliar passageiro / registrar ausência ou denúncia")
+		fmt.Println("7. Central de avaliações")
 		fmt.Println("0. Fazer Logout")
 		fmt.Print("Escolha uma ação: ")
 
@@ -88,9 +98,15 @@ func menuMotorista(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, usuar
 		} else if opcao == "2" {
 			consultarMinhasCaronas(conn, leitorRede)
 		} else if opcao == "3" {
-			cancelarCarona(conn, leitorTeclado, leitorRede)
+			cancelarCarona(conn, leitorTeclado, leitorRede, cart)
 		} else if opcao == "4" {
 			cli.MostrarCentralNotificacoes(conn, leitorRede)
+		} else if opcao == "5" {
+			cli.MostrarCarteira(conn, leitorRede)
+		} else if opcao == "6" {
+			cli.AvaliarOuDenunciar(conn, leitorTeclado, leitorRede, cart, true)
+		} else if opcao == "7" {
+			cli.MostrarCentralAvaliacoes(conn, leitorRede)
 		} else if opcao == "0" {
 			cli.Requisitar(conn, leitorRede, "LOGOUT", nil) // encerra a sessão no servidor
 			fmt.Println("Saindo da conta...")
@@ -202,26 +218,52 @@ func consultarMinhasCaronas(conn net.Conn, leitorRede *bufio.Reader) []modelos.C
 	var caronas []modelos.Carona
 	resp.Decodificar(&caronas)
 
-	fmt.Println("\n===  MINHAS CARONAS ===")
-	for i, c := range caronas {
-		fmt.Printf("\n%d. %s -> %s | Saída: %s | Capacidade do carro: %d | ID: %s\n", i+1, c.Origem, c.Destino, c.DataHora, c.Assentos, c.ID)
-		for _, t := range c.Trechos {
-			fmt.Printf("   [%s -> %s] %s -> %s | R$ %.2f | Vagas: %d/%d livres\n",
-				t.HorarioSaida, t.HorarioChegada, t.Origem, t.Destino, t.Valor, t.VagasLivres, t.VagasTotais)
-
-			if len(t.Passageiros) == 0 {
-				fmt.Println("      Passageiros: nenhum confirmado")
-			} else {
-				fmt.Printf("      Passageiros: %s\n", strings.Join(t.Passageiros, ", "))
-			}
+	// Separa as caronas em aberto (podem ser canceladas) das já finalizadas
+	var abertas, finalizadas []modelos.Carona
+	for _, c := range caronas {
+		if c.Finalizada {
+			finalizadas = append(finalizadas, c)
+		} else {
+			abertas = append(abertas, c)
 		}
 	}
-	return caronas
+
+	fmt.Println("\n===  MINHAS CARONAS ===")
+	fmt.Println("\n--- EM ABERTO ---")
+	if len(abertas) == 0 {
+		fmt.Println("(nenhuma)")
+	}
+	for i, c := range abertas {
+		mostrarCarona(fmt.Sprintf("%d.", i+1), c)
+	}
+	fmt.Println("\n--- FINALIZADAS (já realizadas; não podem ser canceladas) ---")
+	if len(finalizadas) == 0 {
+		fmt.Println("(nenhuma)")
+	}
+	for _, c := range finalizadas {
+		mostrarCarona("-", c)
+	}
+	return abertas
 }
 
-func cancelarCarona(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader) {
+func mostrarCarona(marcador string, c modelos.Carona) {
+	fmt.Printf("\n%s %s -> %s | Saída: %s | Capacidade do carro: %d | ID: %s\n", marcador, c.Origem, c.Destino, c.DataHora, c.Assentos, c.ID)
+	for _, t := range c.Trechos {
+		fmt.Printf("   [%s -> %s] %s -> %s | R$ %.2f | Vagas: %d/%d livres\n",
+			t.HorarioSaida, t.HorarioChegada, t.Origem, t.Destino, t.Valor, t.VagasLivres, t.VagasTotais)
+
+		if len(t.Passageiros) == 0 {
+			fmt.Println("      Passageiros: nenhum confirmado")
+		} else {
+			fmt.Printf("      Passageiros: %s\n", strings.Join(t.Passageiros, ", "))
+		}
+	}
+}
+
+func cancelarCarona(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader, cart *carteira.Carteira) {
 	caronas := consultarMinhasCaronas(conn, leitorRede)
 	if len(caronas) == 0 {
+		fmt.Println("\n Nenhuma carona em aberto para cancelar.")
 		return
 	}
 
@@ -238,6 +280,14 @@ func cancelarCarona(conn net.Conn, leitorTeclado, leitorRede *bufio.Reader) {
 		return
 	}
 
-	resp := cli.Requisitar(conn, leitorRede, "CANCELAR_CARONA", modelos.CancelamentoPayload{ViagemID: carona.ID})
+	// Uma assinatura só: o contrato reembolsa todos os passageiros desta carona, de qualquer empresa
+	sig, ok := cli.Assinatura(cart, func(c *carteira.Carteira) (string, error) { return c.AssinarCancelamentoCarona(carona.ID) })
+	if !ok {
+		return
+	}
+	if cart != nil {
+		fmt.Println(">> Cancelando na blockchain (os passageiros são reembolsados pelo contrato)...")
+	}
+	resp := cli.Requisitar(conn, leitorRede, "CANCELAR_CARONA", modelos.CancelamentoPayload{ViagemID: carona.ID, Assinatura: sig})
 	fmt.Printf("\n>> %s\n", resp.Mensagem)
 }

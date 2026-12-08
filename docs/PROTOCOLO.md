@@ -201,7 +201,7 @@ S→C {"status":200,"mensagem":"Caronas encontradas","payload":[{"id":"carona_17
       {"id":"tre_1789654903265742906_0", ... ,"vagas_totais":3,"vagas_livres":2,"passageiros":["ana"], ...},
       {"id":"tre_1789654903265743755_1", ... ,"vagas_totais":1,"vagas_livres":0,"passageiros":["ana"], ...}]}]}
 ```
-Sem caronas: `404`.
+Sem caronas: `404`. Com a blockchain, cada carona traz `"finalizada":true` quando já aconteceu: a chegada já passou ou algum passageiro confirmou a viagem.
 
 ### 5.6 CANCELAR_CARONA
 Cancela a carona e, **em cascata**, a viagem inteira de cada passageiro afetado, devolvendo também as vagas que esses passageiros ocupavam nos carros de outros motoristas.
@@ -209,7 +209,7 @@ Cancela a carona e, **em cascata**, a viagem inteira de cada passageiro afetado,
 C→S {"acao":"CANCELAR_CARONA","payload":{"viagem_id":"carona_1789654903265740252"}}
 S→C {"status":200,"mensagem":"✅ Carona cancelada! 0 viagem(ns) de passageiros foram canceladas em cascata.","payload":{"itinerarios_cancelados":0}}
 ```
-Erros: `400` (sem `viagem_id`), `403` (carona de outro motorista), `404`, `409` (já cancelada).
+Erros: `400` (sem `viagem_id`), `403` (carona de outro motorista), `404`, `409` (já cancelada, já saiu, ou já realizada, isto é, algum passageiro confirmou a viagem e o pagamento foi liberado).
 
 ### 5.7 BUSCAR_ITINERARIOS
 | Campo | Tipo | Descrição |
@@ -364,4 +364,37 @@ S→C {"status":400,"mensagem":"Ação desconhecida: VOAR","payload":null}
 C→S {"acao":"LOGIN","payload":"aaaa... (mais de 64 KiB)"}
 S→C {"status":413,"mensagem":"mensagem excede o tamanho máximo permitido","payload":null}
 (o servidor fecha a conexão)
+```
+
+## 9. Ações da blockchain (Problema 3)
+
+Com a blockchain ligada no servidor (`BLOCKCHAIN_RPC`), toda operação de valor ou de reputação leva a **assinatura do usuário** (hex, 65 bytes), produzida no cliente com a chave da carteira (`internal/carteira`). O servidor só retransmite; quem confere a assinatura é o contrato.
+
+| Ação | Perfil | Payload | Observação |
+|---|---|---|---|
+| `INFO_BLOCKCHAIN` | público | — | `{chain_id, contrato, empresa}`: o cliente precisa deles para assinar |
+| `CADASTRAR` | público | `Usuario` + `conta` + `documento` | `conta` = endereço gerado no cliente; vai para a rede só o hash do documento, que não é salvo |
+| `COMPRAR_CREDITOS` | passageiro | `{valor}` | emite créditos na conta (pagamento real simulado) |
+| `CONSULTAR_CARTEIRA` | logado | — | `{conta, saldo, media, avaliacoes, ocorrencias}` lidos da blockchain |
+| `CONSULTAR_REPUTACAO` | logado | `{conta}` | mesma resposta, para outra conta (ex.: motorista de uma carona) |
+| `EFETIVAR_ITINERARIO` | passageiro | `{itinerario_id, assinatura}` | assina `ConteudoReservar(id, trechos do carrinho)`; créditos vão para a custódia |
+| `CANCELAR_ITINERARIO` | passageiro | `{viagem_id, assinatura}` | o contrato aplica devolução/retenção |
+| `CONFIRMAR_VIAGEM` | passageiro | `{viagem_id, assinatura}` | libera o pagamento a todos os motoristas |
+| `CANCELAR_CARONA` | motorista | `{viagem_id, assinatura}` | uma assinatura reembolsa todos os itinerários da carona |
+| `AVALIAR` | logado | `{viagem_id ou itinerario, indice, nota, texto, assinatura}` | só quem viajou no trecho |
+| `REGISTRAR_OCORRENCIA` | logado | `{viagem_id ou itinerario, indice, tipo, texto, assinatura}` | tipo 0 = ausência (só motorista), 2 = denúncia |
+| `LOCALIZAR_VIAGEM_PASSAGEIRO` | motorista | `{carona_id, passageiro_id}` | `{itinerario (bytes32 hex), indice}` encontrados na blockchain |
+| `LISTAR_AVALIAVEIS` | logado | — | lista de `{itinerario, indice, viagem, contraparte, situacao, nota}`; `situacao` = `pode_avaliar`, `avaliada` ou `nao_concluida` |
+| `CENTRAL_AVALIACOES` | logado | — | `{media, total, recebidas, feitas}`; cada avaliação: `{viagem, de, para, nota, comentario, quando}` |
+
+`CONSULTAR_VIAGENS_PASSAGEIRO` traz `"finalizada":true` nas viagens concluídas (pagas). Os clientes mostram as viagens e caronas finalizadas separadas das que ainda estão em aberto.
+
+**Aviso de avaliação:** cada servidor acompanha os eventos `Avaliado` no próprio nó. Quando o avaliado é cliente daquela empresa, o servidor grava uma notificação para ele ("Você foi avaliado por ..."). Assim o aviso chega mesmo quando quem avaliou é de outra empresa, sem nenhuma mensagem entre os servidores.
+
+```
+C→S {"acao":"EFETIVAR_ITINERARIO","payload":{"itinerario_id":"itin_1765031234","assinatura":"9f3c...1b"}}
+S→C {"status":200,"mensagem":" Compra confirmada com sucesso! Passagens emitidas.","payload":null}
+
+C→S {"acao":"EFETIVAR_ITINERARIO","payload":{"itinerario_id":"itin_1765031299","assinatura":"<de outra pessoa>"}}
+S→C {"status":409,"mensagem":"o pagamento não foi aceito pela blockchain (a blockchain recusou a operação: assinatura invalida); a compra foi cancelada e as vagas foram liberadas","payload":null}
 ```
