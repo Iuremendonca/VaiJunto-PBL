@@ -1,7 +1,7 @@
 # VaiJunto: Sistema de Caronas Compartilhadas e Consórcio Distribuído
 
 Protótipo distribuído de caronas de média e longa distância (TEC502, MI - Conectividade e Concorrência).
-O sistema evoluiu do modelo centralizado (**Problema 1**) para um **Consórcio Distribuído Multi-Empresas** (**Problema 2**), onde diferentes empresas de transporte cooperam em rede federada para oferecer rotas interligadas, mantendo autonomia e consistência transacional. No **Problema 3**, créditos, pagamentos, cancelamentos e reputação passaram para uma **blockchain do consórcio** (seções [14](#14-rede-blockchain-do-consórcio-problema-3) e [15](#15-problema-3-item-a-item-do-barema)).
+O sistema evoluiu do modelo centralizado (**Problema 1**) para um **Consórcio Distribuído Multi-Empresas** (**Problema 2**), onde diferentes empresas de transporte cooperam em rede federada para oferecer rotas interligadas, mantendo autonomia e consistência transacional. No **Problema 3**, créditos, pagamentos, cancelamentos e reputação passaram para uma **blockchain do consórcio** (seção [14](#14-rede-blockchain-do-consórcio-problema-3)).
 Motoristas publicam rotas com paradas, e passageiros buscam e reservam assentos **por trecho**, inclusive combinando carros de motoristas de empresas diferentes.
 A comunicação com os clientes usa **sockets TCP nativos** com mensagens **JSON**, enquanto a coordenação entre servidores parceiros usa **HTTP/REST**. Todo o controle de concorrência, consistência transacional (2PC) e ordenação causal (Lamport) é feito pelo próprio sistema, sem banco de dados.
 
@@ -26,7 +26,6 @@ A comunicação com os clientes usa **sockets TCP nativos** com mensagens **JSON
 12. [Estrutura do projeto](#12-estrutura-do-projeto)
 13. [Consórcio Distribuído Multi-Empresas (Problema 2)](#13-consórcio-distribuído-multi-empresas-problema-2)
 14. [Rede Blockchain do Consórcio (Problema 3)](#14-rede-blockchain-do-consórcio-problema-3)
-15. [Problema 3 item a item do barema](#15-problema-3-item-a-item-do-barema)
 
 ---
 
@@ -921,28 +920,3 @@ go run ./cmd/auditor -nos empresa_a=http://192.168.0.11:8545,empresa_b=http://19
 - **Nó parado:** `docker stop geth-empresa-c`. As outras duas seguem produzindo blocos; ao religar, o nó se atualiza sozinho. Desligar o cabo de rede da máquina tem o mesmo efeito.
 - **Adulteração:** `sh blockchain/adulterar_no.sh demo empresa_c 20` (seção 14.9). O script age no contêiner local, então rode-o na máquina daquele nó.
 - **Ver os blocos sendo criados:** `docker logs -f geth-empresa-a`. A linha `Successfully sealed new block` indica bloco selado por este nó; `Imported new chain segment`, bloco recebido de outra empresa. Com `| grep -v "txs=0"`, aparecem só os blocos com transação.
-
----
-
-## 15. Problema 3 item a item do barema
-
-| Item | Como foi resolvido | Onde está | Como demonstrar |
-|---|---|---|---|
-| **1. Arquitetura e plataforma** | Rede Ethereum privada (go-ethereum 1.13.15). Cada empresa tem o **próprio nó** e o servidor dela fala só com esse nó. Não há servidor nem banco central. O Problema 2 (TCP, REST, 2PC e Lamport) foi mantido; a blockchain entrou como um "livro-razão" ligado por interface (`estado.LivroRazao`). | `docker-compose.yaml`, `blockchain/`, `internal/blockchain/`, `internal/estado/blockchain.go` | `docker compose ps`; seção 14 |
-| **2. Consenso e disponibilidade** | Clique (Proof of Authority) com as 3 empresas como seladoras: um bloco a cada 3 s e a maioria (2 de 3) é necessária para avançar. Um nó parado não interrompe o sistema, e um nó sozinho não consegue impor uma história. | `blockchain/genesis.json`, `blockchain/entrypoint.sh` | `sh blockchain/testar_rede.sh` |
-| **3. Imutabilidade e adulteração** | Blocos encadeados por hash e assinados pelo selador. Um nó adulterado é rejeitado e corrigido pela maioria. | `blockchain/adulterar_no.sh`, `cmd/auditor` (`cadeia`, `comparar`) | `sh blockchain/adulterar_no.sh demo empresa_c 20`; `TestAdulteracaoDeHistorico` |
-| **4. Moeda e gasto duplo** | Créditos em centavos dentro do contrato (`saldoDe`), emitidos pela empresa onde o usuário compra. Os créditos de um itinerário ficam **em custódia** na reserva. Duas reservas que somem mais que o saldo não passam ambas, porque as transações são ordenadas no bloco e a segunda é revertida. | `VaiJunto.sol` (`emitirCredito`, `reservar`) | `TestLedgerNaRede` (reservas simultâneas); passageiro, opção 6 |
-| **5. Pagamento do itinerário** | Uma única transação paga **todos os motoristas, de todas as empresas**, dos trechos assinados pelo passageiro. O pagamento é feito na confirmação do passageiro, ou automaticamente 1h após a chegada. A reserva na blockchain só acontece depois do commit do 2PC e, se a blockchain recusar, o 2PC é desfeito. | `VaiJunto.sol` (`concluir`), `estado.EfetivarItinerarioAssinado`, `LiberarViagensEncerradas` | `teste_blockchain` cenários 4 e 6; `auditor itinerario` |
-| **6. Cancelamento** | As regras de prazo ficam no contrato, com o relógio do bloco: 100% de devolução com 24h ou mais de antecedência, 80% entre 24h e 1h, 50% com menos de 1h (com ocorrência). Quando o motorista cancela a carona, todos os passageiros recebem 100% de volta, mesmo os de outras empresas. | `VaiJunto.sol` (`cancelarPorPassageiro`, `cancelarCarona`) | `TestContratoNaRede`; `teste_blockchain` cenários 5, 8 e 9 |
-| **7. Reputação e migração** | Avaliações (1–5) e ocorrências (ausência no embarque, cancelamento tardio, denúncia) ficam ligadas à **conta**, não à empresa. Só pode avaliar quem participou do trecho, e uma única vez. Quem muda de empresa usa a mesma carteira e assina a migração: nota, saldo e ocorrências vão junto. | `VaiJunto.sol` (`avaliar`, `registrarOcorrencia`, `migrarUsuario`) | `teste_blockchain` cenários 7 e 10; `auditor usuario`; central de avaliações nos clientes |
-| **8. Identidade e assinatura** | Cada usuário tem uma chave gerada **no próprio computador** (carteira cifrada com a senha). Toda operação dele é assinada (EIP-191, com o id da rede e o endereço do contrato, o que impede reaproveitamento), e o contrato confere a assinatura com `ecrecover`. A empresa só retransmite e não consegue agir em nome do usuário. O CPF vai para a rede apenas como hash. | `internal/carteira`, `internal/blockchain/assinatura.go`, `VaiJunto.sol` (`_verificar`) | `teste_blockchain` cenário 3 (assinatura de outra pessoa recusada) |
-| **9. Auditoria** | Todo o histórico (quem, quando, quanto e qual empresa enviou) é lido direto de qualquer nó. O saldo é recalculado a partir dos eventos e conferido com o contrato. | `cmd/auditor` | seção 14.8 |
-| **10. Testes** | Testes automáticos de rede, contrato, camada Go, adulteração, fluxos do servidor e ponta a ponta, além dos testes do Problema 2, que continuam passando. | seção 14.10 | `go test ./...`; `go run ./cmd/teste_blockchain` |
-| **11. Emulação** | Tudo em contêineres Docker: 3 nós geth, 3 servidores e os clientes. Roda em uma máquina ou em três (laboratório). | `docker-compose.yaml` | seções 14.2 e 14.11 |
-
-**Limitações conhecidas:**
-- As chaves dos nós seladores são de demonstração, com a senha em texto no repositório.
-- Carteira perdida significa conta perdida, como em qualquer blockchain.
-- O pagamento real em dinheiro na compra de créditos é simulado.
-- O teste de carga do Problema 2 roda com a blockchain desligada, porque não assina pagamentos.
-- O Clique foi descontinuado nas versões novas do geth, por isso a versão fica fixada em 1.13.15.
